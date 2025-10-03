@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* SSB Color Palette */
+  --dark-sea-green: #1d8f5b;
+  --golden-poppy: #ffc300;
+  --shadow-gray: #3a3a3a;
+  --super-silver: #f4f4f4;
+  --natural-black: #000000;
+  --pure-white: #ffffff;
+
+  /* Light theme semantic colors */
+  --primary: var(--dark-sea-green);
+  --secondary: var(--golden-poppy);
+  --background: var(--pure-white);
+  --surface: var(--super-silver);
+  --text-primary: var(--natural-black);
+  --text-secondary: var(--shadow-gray);
+  --border: #e5e7eb;
+  --sidebar-bg: var(--natural-black);
+  --sidebar-text: var(--pure-white);
+  --sidebar-text-muted: #9ca3af;
+  --sidebar-hover: rgba(29, 143, 91, 0.1);
+}
+
+[data-theme="dark"] {
+  /* Dark theme semantic colors */
+  --background: #0f0f0f;
+  --surface: #1a1a1a;
+  --text-primary: var(--pure-white);
+  --text-secondary: #9ca3af;
+  --border: #374151;
+  --sidebar-bg: #111111;
+  --sidebar-text: var(--pure-white);
+  --sidebar-text-muted: #6b7280;
+  --sidebar-hover: rgba(29, 143, 91, 0.15);
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+code {
+  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+    monospace;
+}
+
+/* Custom component styles */
+.login-button {
+  background: linear-gradient(to right, var(--primary), var(--dark-sea-green));
+}
+
+.login-button:hover:not(:disabled) {
+  background: linear-gradient(to right, #156b47, #1d8f5b);
+}
+
+.test-backend-button {
+  background-color: var(--shadow-gray);
+}
+
+.test-backend-button:hover {
+  background-color: #2a2a2a;
+}
