@@ -18,6 +18,9 @@ const CONFIG = {
   FIREBASE_WEB_API_KEY: "AIzaSyD86sq_3NKLZ35J3CXJzYL3J9pdV26p-e4",
   SCRIPT_WRITE_TOKEN: "ssb_admin_write_2024",
 
+  // Role Preference Tracking - Students who added preferences on/after this date are eligible
+  ROLE_PREFERENCE_CUTOFF_DATE: "01/01/2025 00:00:00 IST",
+
   APPLICATION_STATUSES: {
     APPLIED: ['Applied', 'Yes', 'submitted', 'application submitted'],
     IN_PROGRESS: ['In Progress', 'Interview Scheduled', 'Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6', 'Assignment', 'Screening'],
@@ -657,12 +660,12 @@ function normalizeStatus(status) {
 }
 
 function getCurrentTimestamp() {
-  return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss");
+  return Utilities.formatDate(new Date(), CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss") + " IST";
 }
 
 function formatDateDDMMYYYY(date) {
   if (!date || !(date instanceof Date)) return '';
-  return Utilities.formatDate(date, CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss");
+  return Utilities.formatDate(date, CONFIG.TIMEZONE, "dd/MM/yyyy HH:mm:ss") + " IST";
 }
 
 function getChartData(params) {
@@ -925,6 +928,8 @@ function getStudentStatusDistribution(params) {
         name: studentRecord['Full Name'] || 'Unknown',
         rollNo: studentRecord['Roll No'] || '',
         batch: studentRecord['Batch'] || '',
+        rolePreferred1: studentRecord['Role Preferred 1'] || '',
+        rolePreferred2: studentRecord['Role Preferred 2'] || '',
         records: []  // Will be populated next
       });
     });
@@ -944,6 +949,8 @@ function getStudentStatusDistribution(params) {
           name: record['Full Name'] || record.name || 'Unknown',
           rollNo: record['Roll No'] || '',
           batch: record['Batch'] || '',
+          rolePreferred1: record['Role Preferred 1'] || '',
+          rolePreferred2: record['Role Preferred 2'] || '',
           records: [record]
         });
       }
@@ -962,6 +969,7 @@ function getStudentStatusDistribution(params) {
         students: students,
         totalStudents: students.length,
         dataType: dataType,
+        rolePreferenceCutoffDate: CONFIG.ROLE_PREFERENCE_CUTOFF_DATE,
         lastUpdated: getCurrentTimestamp()
       }
     };

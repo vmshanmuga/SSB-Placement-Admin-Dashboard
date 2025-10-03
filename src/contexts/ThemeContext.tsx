@@ -41,24 +41,34 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     setMounted(true);
   }, []);
 
-  // Apply theme to document
+  // Apply theme to document with smooth transition
   useEffect(() => {
     if (!mounted) return;
 
-    const root = document.documentElement;
+    const updateTheme = () => {
+      const root = document.documentElement;
 
-    // Remove existing theme
-    root.removeAttribute('data-theme');
+      // Remove existing theme
+      root.removeAttribute('data-theme');
 
-    // Apply new theme
-    if (theme === 'dark') {
-      root.setAttribute('data-theme', 'dark');
+      // Apply new theme
+      if (theme === 'dark') {
+        root.setAttribute('data-theme', 'dark');
+      }
+
+      // Save to localStorage
+      localStorage.setItem('ssb-theme', theme);
+
+      console.log(`🎨 Theme switched to: ${theme}`);
+    };
+
+    // Use View Transitions API if available for smooth page-wide transition
+    if (typeof document !== 'undefined' && 'startViewTransition' in document) {
+      (document as any).startViewTransition(() => updateTheme());
+    } else {
+      // Fallback: instant update
+      updateTheme();
     }
-
-    // Save to localStorage
-    localStorage.setItem('ssb-theme', theme);
-
-    console.log(`🎨 Theme switched to: ${theme}`);
   }, [theme, mounted]);
 
   // Listen for system theme changes

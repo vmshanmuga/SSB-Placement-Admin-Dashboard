@@ -13,6 +13,7 @@
 
   /* Light theme semantic colors */
   --primary: var(--dark-sea-green);
+  --primary-rgb: 29, 143, 91;
   --secondary: var(--golden-poppy);
   --background: var(--pure-white);
   --surface: var(--super-silver);
@@ -23,6 +24,25 @@
   --sidebar-text: var(--pure-white);
   --sidebar-text-muted: #9ca3af;
   --sidebar-hover: rgba(29, 143, 91, 0.1);
+
+  /* Primary color with alpha variations */
+  --primary-10: rgba(var(--primary-rgb), 0.1);
+  --primary-20: rgba(var(--primary-rgb), 0.2);
+
+  /* Status colors */
+  --success: #16a34a;
+  --success-light: #dcfce7;
+  --success-dark: #166534;
+  --info: #2563eb;
+  --info-light: #dbeafe;
+  --info-dark: #1e40af;
+  --warning: #f59e0b;
+  --warning-light: #fef3c7;
+  --error: #dc2626;
+  --error-light: #fee2e2;
+
+  /* Smooth theme transitions */
+  color-scheme: light;
 }
 
 [data-theme="dark"] {
@@ -36,6 +56,76 @@
   --sidebar-text: var(--pure-white);
   --sidebar-text-muted: #6b7280;
   --sidebar-hover: rgba(29, 143, 91, 0.15);
+
+  /* Primary color with alpha variations - same in dark mode */
+  --primary-10: rgba(var(--primary-rgb), 0.1);
+  --primary-20: rgba(var(--primary-rgb), 0.2);
+
+  /* Status colors - adjusted for dark mode */
+  --success: #22c55e;
+  --success-light: #14532d;
+  --success-dark: #86efac;
+  --info: #3b82f6;
+  --info-light: #1e3a8a;
+  --info-dark: #93c5fd;
+  --warning: #fbbf24;
+  --warning-light: #78350f;
+  --error: #ef4444;
+  --error-light: #7f1d1d;
+
+  color-scheme: dark;
+}
+
+/* View Transitions API - Smooth theme switching */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 999;
+}
+
+/* Dark mode cross-fade transition */
+[data-theme="dark"]::view-transition-old(root) {
+  animation: 0.3s ease-out both fade-out;
+}
+
+[data-theme="dark"]::view-transition-new(root) {
+  animation: 0.3s ease-in both fade-in;
+}
+
+/* Light mode cross-fade transition */
+:root:not([data-theme])::view-transition-old(root) {
+  animation: 0.3s ease-out both fade-out;
+}
+
+:root:not([data-theme])::view-transition-new(root) {
+  animation: 0.3s ease-in both fade-in;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Sticky header shadow effect */
+.sticky {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+[data-theme="dark"] .sticky {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 body {
@@ -45,6 +135,8 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  background-color: var(--background);
+  color: var(--text-primary);
 }
 
 code {

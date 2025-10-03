@@ -88,7 +88,19 @@ const TabsSkeleton = () => (
 // Helper function to format timestamp to DD/MM/YYYY HH:MM:SS IST
 const formatTimestamp = (timestamp: string): string => {
   try {
+    // If timestamp is already in DD/MM/YYYY HH:MM:SS format, just append IST
+    if (/^\d{2}\/\d{2}\/\d{4}\s\d{2}:\d{2}:\d{2}$/.test(timestamp)) {
+      return `${timestamp} IST`;
+    }
+
+    // Otherwise try to parse and format
     const date = new Date(timestamp);
+
+    // Check if date is valid
+    if (isNaN(date.getTime())) {
+      return timestamp;
+    }
+
     const day = String(date.getDate()).padStart(2, '0');
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const year = date.getFullYear();
@@ -2051,125 +2063,58 @@ export default function OverviewPage() {
         )}
       </div>
 
-      {/* Type Distribution and Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+      {/* Type Distribution */}
+      <div className="mb-8">
         {!overviewData || (loading && refreshing) ? (
-          <>
-            <ChartSkeleton />
-            <ActivitySkeleton />
-          </>
+          <ChartSkeleton />
         ) : (
-          <>
-            {/* Type Distribution */}
-            <div className="p-6 rounded-lg border" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Type Distribution
-            </h3>
-            <Filter className="w-4 h-4 cursor-pointer" style={{ color: 'var(--text-secondary)' }} />
-          </div>
-          <div className="space-y-4">
-            {getTypeData().map((item, index) => (
-              <div key={index} className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                    {item.type}
-                  </span>
-                  <div className="flex items-center space-x-2">
-                    <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
-                      {item.value}
+          <div className="p-6 rounded-lg border" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Type Distribution
+              </h3>
+              <Filter className="w-4 h-4 cursor-pointer" style={{ color: 'var(--text-secondary)' }} />
+            </div>
+            <div className="space-y-4">
+              {getTypeData().map((item, index) => (
+                <div key={index} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                      {item.type}
                     </span>
-                    <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      ({item.percentage}%)
-                    </span>
+                    <div className="flex items-center space-x-2">
+                      <span className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>
+                        {item.value}
+                      </span>
+                      <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                        ({item.percentage}%)
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div
-                  className="h-2 rounded-full"
-                  style={{ backgroundColor: 'var(--background)' }}
-                >
                   <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${item.percentage}%`,
-                      backgroundColor: item.color
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="mt-6 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
-            <div className="flex items-center justify-between text-sm">
-              <span style={{ color: 'var(--text-secondary)' }}>Total Applications</span>
-              <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
-                {overviewData?.totalRecords || 0}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Recent Activity */}
-        <div className="p-6 rounded-lg border" style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
-              Recent Activity
-            </h3>
-            <div className="flex items-center space-x-2">
-              <Calendar className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
-              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>Today</span>
-            </div>
-          </div>
-          <div className="space-y-4 h-64 overflow-y-auto">
-            {!overviewData?.recentActivity || overviewData.recentActivity.length === 0 ? (
-              <div className="flex items-center justify-center h-full">
-                <p style={{ color: 'var(--text-secondary)' }}>
-                  {loading ? 'Loading activity...' : 'No recent activity'}
-                </p>
-              </div>
-            ) : (
-              overviewData.recentActivity.slice(0, 5).map((activity: any) => (
-                <div
-                  key={activity.id}
-                  className="flex items-start space-x-3 p-3 rounded-lg hover:bg-opacity-50 cursor-pointer transition-colors"
-                  style={{ backgroundColor: 'var(--background)' }}
-                >
-                  <div
-                    className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"
-                    style={{ backgroundColor: 'var(--primary)20' }}
+                    className="h-2 rounded-full"
+                    style={{ backgroundColor: 'var(--background)' }}
                   >
-                    <Users className="w-4 h-4" style={{ color: 'var(--primary)' }} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm">
-                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {activity.studentName}
-                      </span>
-                      <span style={{ color: 'var(--text-secondary)' }}>
-                        {' '}applied to{' '}
-                      </span>
-                      <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                        {activity.company}
-                      </span>
-                    </div>
-                    <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-                      {activity.timestamp}
-                    </div>
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${item.percentage}%`,
+                        backgroundColor: item.color
+                      }}
+                    />
                   </div>
                 </div>
-              ))
-            )}
+              ))}
+            </div>
+            <div className="mt-6 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
+              <div className="flex items-center justify-between text-sm">
+                <span style={{ color: 'var(--text-secondary)' }}>Total Applications</span>
+                <span className="font-bold" style={{ color: 'var(--text-primary)' }}>
+                  {overviewData?.totalRecords || 0}
+                </span>
+              </div>
+            </div>
           </div>
-          <div className="mt-4 pt-4 border-t" style={{ borderColor: 'var(--border)' }}>
-            <button
-              className="w-full text-sm py-2 px-4 rounded-md font-medium transition-colors hover:bg-opacity-80"
-              style={{ backgroundColor: 'var(--primary)', color: 'white' }}
-            >
-              View All Activity
-            </button>
-          </div>
-        </div>
-            </>
         )}
       </div>
 
