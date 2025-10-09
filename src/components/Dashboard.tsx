@@ -5,7 +5,6 @@ import Header from '@/components/Header';
 import OverviewPage from '@/components/pages/OverviewPage';
 import StudentsPage from '@/components/pages/StudentsPage';
 import CompaniesPage from '@/components/pages/CompaniesPage';
-import EnterprisePage from '@/components/pages/EnterprisePage';
 import AnalyticsPage from '@/components/pages/AnalyticsPage';
 import ExportPage from '@/components/pages/ExportPage';
 
@@ -31,8 +30,6 @@ export default function Dashboard() {
         return <StudentsPage />;
       case 'companies':
         return <CompaniesPage />;
-      case 'enterprise':
-        return <EnterprisePage />;
       case 'analytics':
         return <AnalyticsPage />;
       case 'export':

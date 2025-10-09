@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
   Users,
@@ -6,23 +6,16 @@ import {
   Clock,
   CheckCircle,
   XCircle,
-  AlertCircle,
   ChevronDown,
   ChevronUp,
   Search,
-  Filter,
   RefreshCw,
   Download,
-  Eye,
   Calendar,
   Briefcase,
   FileText,
   Target,
-  Award,
   BarChart3,
-  Mail,
-  Phone,
-  MapPin,
   AlertTriangle,
   X
 } from 'lucide-react';
@@ -146,8 +139,6 @@ export default function CompaniesTab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCompany, setSelectedCompany] = useState<CompanyRole | null>(null);
   const [modalTab, setModalTab] = useState<'overview' | 'pipeline' | 'students'>('overview');
-  const [allStudents, setAllStudents] = useState<any[]>([]);
-  const [rolePreferenceCutoffDate, setRolePreferenceCutoffDate] = useState<string>('');
 
   // Filters
   const [filters, setFilters] = useState({
@@ -189,9 +180,6 @@ export default function CompaniesTab() {
 
       // Get the cutoff date from backend
       const cutoffDate = studentData?.rolePreferenceCutoffDate || '';
-
-      setAllStudents(students);
-      setRolePreferenceCutoffDate(cutoffDate);
 
       setCompaniesData({
         'all': processCompanyData(allData, students, cutoffDate),
@@ -416,7 +404,6 @@ export default function CompaniesTab() {
           raw['Sunil Comment']
         ].filter(Boolean),
         applicants,
-        applicantsMap: value.applicants, // Store the Map for missed opportunities calculation
         conversionRate,
         currentStage,
         daysRemaining,
@@ -431,7 +418,7 @@ export default function CompaniesTab() {
     companies.forEach(company => {
       const opportunityResult = findMissedOpportunities(
         company.roleTag,
-        (company as any).applicantsMap || new Map(),
+        company.applicants,
         studentData,
         company.startDateTime,
         cutoffDate,
@@ -479,7 +466,7 @@ export default function CompaniesTab() {
 
   const findMissedOpportunities = (
     roleTag: string,
-    applicants: Map<string, any>,
+    applicants: CompanyApplicant[],
     allStudentData: any[],
     startDateTime: string,
     cutoffDate: string,
@@ -497,7 +484,7 @@ export default function CompaniesTab() {
       return { eligible: [], applied: [], missed: [] };
     }
 
-    const appliedEmails = new Set(Array.from(applicants.keys()).map(email => email.toLowerCase()));
+    const appliedEmails = new Set(applicants.map(a => a.studentEmail.toLowerCase()));
     const eligible: any[] = [];
     const applied: any[] = [];
     const missed: any[] = [];

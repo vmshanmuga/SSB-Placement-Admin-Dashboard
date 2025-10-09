@@ -2,7 +2,6 @@ import {
   LayoutDashboard,
   Users,
   Building2,
-  Briefcase,
   BarChart3,
   Download,
   ChevronLeft,
@@ -20,7 +19,6 @@ const navigationItems = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'students', label: 'Students', icon: Users },
   { id: 'companies', label: 'Companies', icon: Building2 },
-  { id: 'enterprise', label: 'Enterprise', icon: Briefcase },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'export', label: 'Export', icon: Download },
 ];

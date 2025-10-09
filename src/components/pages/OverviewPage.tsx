@@ -306,9 +306,9 @@ export default function OverviewPage() {
 
       // Process and cache companies directory data for all tabs
       console.log(`🔍 Processing companies data from filtered results...`);
-      console.log(`🔍 All students result:`, allStudentsResult.status, allStudentsResult.value?.length);
-      console.log(`🔍 Internship students result:`, internshipStudentsResult.status, internshipStudentsResult.value?.length);
-      console.log(`🔍 Full-time students result:`, fullTimeStudentsResult.status, fullTimeStudentsResult.value?.length);
+      console.log(`🔍 All students result:`, allStudentsResult.status, allStudentsResult.status === 'fulfilled' ? allStudentsResult.value?.length : undefined);
+      console.log(`🔍 Internship students result:`, internshipStudentsResult.status, internshipStudentsResult.status === 'fulfilled' ? internshipStudentsResult.value?.length : undefined);
+      console.log(`🔍 Full-time students result:`, fullTimeStudentsResult.status, fullTimeStudentsResult.status === 'fulfilled' ? fullTimeStudentsResult.value?.length : undefined);
 
       const newCachedCompaniesData: Record<DataType, any[]> = {
         'all': allStudentsResult.status === 'fulfilled' ? processCompaniesFromFilteredData(allStudentsResult.value, 'all') : [],
@@ -1124,7 +1124,7 @@ export default function OverviewPage() {
     if (statusData.length === 0) return 'conic-gradient(var(--gray) 0deg 360deg)';
 
     let currentAngle = 0;
-    const gradientStops = [];
+    const gradientStops: string[] = [];
 
     statusData.forEach((item) => {
       const percentage = parseFloat(item.percentage.replace('%', ''));
@@ -1439,7 +1439,7 @@ export default function OverviewPage() {
 
     if (!statusDist?.students) {
       return [
-        { label: 'Loading...', value: 0, color: 'var(--success)', percentage: '0%' }
+        { label: 'Loading...', value: 0, color: 'var(--success)', percentage: '0%', category: undefined }
       ];
     }
 
@@ -1524,7 +1524,7 @@ export default function OverviewPage() {
     if (statusData.length === 0) return 'conic-gradient(var(--gray) 0deg 360deg)';
 
     let currentAngle = 0;
-    const gradientStops = [];
+    const gradientStops: string[] = [];
 
     statusData.forEach((item) => {
       const percentage = parseFloat(item.percentage.replace('%', ''));
@@ -1606,7 +1606,7 @@ export default function OverviewPage() {
           <div className="mt-4 p-3 rounded-lg border" style={{ backgroundColor: 'var(--error)20', borderColor: 'var(--error)', color: 'var(--error)' }}>
             <p className="text-sm">⚠️ {error}</p>
             <button
-              onClick={loadOverviewData}
+              onClick={loadAllData}
               className="text-sm underline mt-1"
               style={{ color: 'var(--error)' }}
             >
@@ -1777,16 +1777,16 @@ export default function OverviewPage() {
                         <button
                           key={index}
                           onClick={() => {
-                            if (item.category && dataReady) {
+                            if (item?.category && dataReady) {
                               setSelectedStatusCategory(item.category);
                               setModalTabType('internship');
                               setShowStudentStatusModal(true);
                             }
                           }}
                           className="flex items-center justify-between p-1 rounded hover:bg-opacity-10 hover:bg-gray-100 transition-colors text-left w-full"
-                          disabled={!dataReady || !item.category}
+                          disabled={!dataReady || !item?.category}
                           style={{
-                            cursor: dataReady && item.category ? 'pointer' : 'default',
+                            cursor: dataReady && item?.category ? 'pointer' : 'default',
                           }}
                         >
                           <div className="flex items-center space-x-1">
@@ -1840,16 +1840,16 @@ export default function OverviewPage() {
                         <button
                           key={index}
                           onClick={() => {
-                            if (item.category && dataReady) {
+                            if (item?.category && dataReady) {
                               setSelectedStatusCategory(item.category);
                               setModalTabType('full-time');
                               setShowStudentStatusModal(true);
                             }
                           }}
                           className="flex items-center justify-between p-1 rounded hover:bg-opacity-10 hover:bg-gray-100 transition-colors text-left w-full"
-                          disabled={!dataReady || !item.category}
+                          disabled={!dataReady || !item?.category}
                           style={{
-                            cursor: dataReady && item.category ? 'pointer' : 'default',
+                            cursor: dataReady && item?.category ? 'pointer' : 'default',
                           }}
                         >
                           <div className="flex items-center space-x-1">
@@ -1951,15 +1951,15 @@ export default function OverviewPage() {
                     <button
                       key={index}
                       onClick={() => {
-                        if (item.category && dataReady) {
+                        if (item?.category && dataReady) {
                           setSelectedStatusCategory(item.category);
                           setShowStudentStatusModal(true);
                         }
                       }}
                       className="flex items-center justify-between p-2 rounded-lg hover:bg-opacity-10 hover:bg-gray-100 transition-colors text-left"
-                      disabled={!dataReady || !item.category}
+                      disabled={!dataReady || !item?.category}
                       style={{
-                        cursor: dataReady && item.category ? 'pointer' : 'default',
+                        cursor: dataReady && item?.category ? 'pointer' : 'default',
                         opacity: dataReady ? 1 : 0.7
                       }}
                     >
@@ -2967,7 +2967,6 @@ export default function OverviewPage() {
               <button
                 onClick={() => setShowZeroAppsModal(false)}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-                style={{ ':hover': { backgroundColor: 'var(--background)' } }}
               >
                 <XCircle className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
               </button>
@@ -3041,7 +3040,6 @@ export default function OverviewPage() {
               <button
                 onClick={() => setShowNextStepsModal(false)}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-                style={{ ':hover': { backgroundColor: 'var(--background)' } }}
               >
                 <XCircle className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
               </button>
@@ -3097,8 +3095,7 @@ export default function OverviewPage() {
                         key={application.id || index}
                         className="grid grid-cols-4 gap-4 p-4 border-b hover:bg-gray-50 transition-colors"
                         style={{
-                          borderColor: 'var(--border)',
-                          ':hover': { backgroundColor: 'var(--background)' }
+                          borderColor: 'var(--border)'
                         }}
                       >
                         <div className="text-sm" style={{ color: 'var(--text-primary)' }}>
@@ -3141,7 +3138,6 @@ export default function OverviewPage() {
               <button
                 onClick={() => setShowCTCModal(false)}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-                style={{ ':hover': { backgroundColor: 'var(--background)' } }}
               >
                 <XCircle className="w-5 h-5" style={{ color: 'var(--text-secondary)' }} />
               </button>
@@ -3231,8 +3227,7 @@ export default function OverviewPage() {
                         key={index}
                         className="grid grid-cols-6 gap-4 p-4 border-b hover:bg-gray-50 transition-colors"
                         style={{
-                          borderColor: 'var(--border)',
-                          ':hover': { backgroundColor: 'var(--background)' }
+                          borderColor: 'var(--border)'
                         }}
                       >
                         <div className="font-medium" style={{ color: 'var(--text-primary)' }}>
@@ -3299,7 +3294,6 @@ export default function OverviewPage() {
                   setStatusFilter('all');
                 }}
                 className="p-2 hover:bg-gray-100 rounded-full transition-colors"
-                style={{ ':hover': { backgroundColor: 'var(--background)' } }}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
