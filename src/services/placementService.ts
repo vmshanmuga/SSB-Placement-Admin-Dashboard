@@ -215,6 +215,8 @@ class PlacementService {
     status?: string;
     company?: string;
     limit?: number;
+    startDate?: string;
+    endDate?: string;
   } = {}) {
     try {
       const queryParams: Record<string, string> = {};
@@ -223,6 +225,8 @@ class PlacementService {
       if (params.status) queryParams.status = params.status;
       if (params.company) queryParams.company = params.company;
       if (params.limit) queryParams.limit = params.limit.toString();
+      if (params.startDate) queryParams.startDate = params.startDate;
+      if (params.endDate) queryParams.endDate = params.endDate;
 
       const response = await this.makeRequest('getFilteredData', queryParams);
 

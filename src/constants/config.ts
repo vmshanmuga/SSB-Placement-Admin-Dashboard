@@ -7,7 +7,7 @@ export const AUTH_CONFIG = {
 } as const;
 
 export const API_CONFIG = {
-  BASE_URL: 'https://script.google.com/macros/s/AKfycbwQTzjlXpxUQ9hkG1faHa18fV4yRixuN8o11VbKOt7W0Q_0GTtRsJeyXOeKJl1f3SNNVA/exec',
+  BASE_URL: 'https://script.google.com/macros/s/AKfycbw-RfFHUTOivCUTT25HWtxFtb6Wi6IO0pWLkf7-gJ4hGGNXM5fhjYaSKf-mfVoMntL3Wg/exec',
   TIMEOUT: 120000, // 2 minutes - increased for large data processing
   SHEET_ID: '12WJj4BprOfOIcky966OB07fQ0cOGfHyPfql8JoopORA',
 } as const;
@@ -46,4 +46,5 @@ export const DATA_TYPES = {
   ALL: 'all',
   INTERNSHIP: 'Internship',
   FULL_TIME: 'Full-Time',
+  PPO: 'PPO',
 } as const;

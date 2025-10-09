@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { auth } from '@/lib/auth';
 import Login from '@/components/Login';
 import Dashboard from '@/components/Dashboard';
@@ -56,7 +57,10 @@ function App() {
 
   return (
     <div className="min-h-screen bg-background">
-      {isAuthenticated ? <Dashboard /> : <Login />}
+      <Routes>
+        <Route path="/login" element={!isAuthenticated ? <Login /> : <Navigate to="/overview" replace />} />
+        <Route path="/*" element={isAuthenticated ? <Dashboard /> : <Navigate to="/login" replace />} />
+      </Routes>
       <Toaster />
     </div>
   );

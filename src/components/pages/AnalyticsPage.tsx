@@ -43,6 +43,10 @@ interface AnalyticsData {
   };
   placedStudents: PlacedStudent[];
   unplacedStudents: UnplacedStudent[];
+  avgSalary?: string;
+  medianSalary?: string;
+  totalPlaced?: number;
+  interviewConversionRate?: number;
 }
 
 interface PlacedStudent {
@@ -64,6 +68,7 @@ interface UnplacedStudent {
   interviewRejects: number;
   lastAppDate: string;
   batch: string;
+  applications?: number;
 }
 
 interface DemandSupplyData {
@@ -86,6 +91,7 @@ interface HikeData {
   totalPlaced: number;
   topHikes: any[];
   hikeDistribution: Record<string, number>;
+  allHikes?: any[];
 }
 
 interface MonthlyMetrics {
@@ -199,13 +205,15 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   const [cachedAnalytics, setCachedAnalytics] = useState<Record<DataType, AnalyticsData | null>>({
     'all': propsData?.all || null,
     'internship': propsData?.internship || null,
-    'full-time': propsData?.['full-time'] || null
+    'full-time': propsData?.['full-time'] || null,
+    'ppo': null
   });
 
   const [cachedDemandSupply, setCachedDemandSupply] = useState<Record<DataType, DemandSupplyData | null>>({
     'all': null,
     'internship': null,
-    'full-time': null
+    'full-time': null,
+    'ppo': null
   });
 
   // Additional analytics data
@@ -685,9 +693,12 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   const getFunnelStageData = (stage: string) => {
     if (!allCompaniesData || allCompaniesData.length === 0) return [];
 
+    // Note: allCompaniesData is already filtered by date on the backend
+    // No need to filter again on client side
+
     switch (stage) {
       case 'applications':
-        // All application records
+        // All application records (already filtered by backend)
         return allCompaniesData;
 
       case 'resumesShortlisted':
@@ -1408,12 +1419,23 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
           </div>
 
           {/* Funnel Visualization */}
-          <div className="mb-6 p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-            <h2 className="text-xl font-bold mb-6" style={{ color: 'var(--text-primary)' }}>
-              📊 Overall Placement Funnel
-            </h2>
+          <div className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                📊 Overall Placement Funnel
+              </h2>
+              <button
+                onClick={() => setSectionsCollapsed({...sectionsCollapsed, funnel: !sectionsCollapsed.funnel})}
+                className="p-2 hover:bg-opacity-20 hover:bg-gray-500 rounded-lg transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {sectionsCollapsed.funnel ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+              </button>
+            </div>
 
-            <div className="flex flex-col items-center space-y-4">
+            {!sectionsCollapsed.funnel && (
+              <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div className="flex flex-col items-center space-y-4">
               {[
                 { label: 'Applications', value: analyticsData.funnel.applications, percentage: '100%', icon: FileText, stageKey: 'applications' },
                 { label: 'Shortlisted', value: analyticsData.funnel.shortlisted, percentage: funnelConversions?.appToShortlist + '%', icon: CheckCircle, stageKey: 'resumesShortlisted' },
@@ -1461,32 +1483,49 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               ))}
             </div>
 
-            {funnelConversions && (
-              <div className="mt-6 p-4 rounded-lg" style={{ backgroundColor: 'var(--background)' }}>
-                <div className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
-                  Conversion Rates:
-                </div>
-                <div className="flex flex-wrap gap-4 text-sm" style={{ color: 'var(--text-primary)' }}>
-                  <span>App→Shortlist: <strong>{funnelConversions.appToShortlist}%</strong></span>
-                  <span>|</span>
-                  <span>Shortlist→Interview: <strong>{funnelConversions.shortlistToInterview}%</strong></span>
-                  <span>|</span>
-                  <span>Interview→Offer: <strong>{funnelConversions.interviewToOffer}%</strong></span>
-                  <span>|</span>
-                  <span>Offer→Accept: <strong>{funnelConversions.offerToAccept}%</strong></span>
-                </div>
+                {funnelConversions && (
+                  <div className="mt-6 p-4 rounded-lg" style={{ backgroundColor: 'var(--background)' }}>
+                    <div className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
+                      Conversion Rates:
+                    </div>
+                    <div className="flex flex-wrap gap-4 text-sm" style={{ color: 'var(--text-primary)' }}>
+                      <span>App→Shortlist: <strong>{funnelConversions.appToShortlist}%</strong></span>
+                      <span>|</span>
+                      <span>Shortlist→Interview: <strong>{funnelConversions.shortlistToInterview}%</strong></span>
+                      <span>|</span>
+                      <span>Interview→Offer: <strong>{funnelConversions.interviewToOffer}%</strong></span>
+                      <span>|</span>
+                      <span>Offer→Accept: <strong>{funnelConversions.offerToAccept}%</strong></span>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
           {/* Two Column Layout: Placed vs Unplaced */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-            {/* Offered/Placed Students */}
-            <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
-                  ✅ Offered/Placed Students ({analyticsData.placedStudents.length})
-                </h2>
+          <div className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                👥 Placed & Unplaced Students
+              </h2>
+              <button
+                onClick={() => setSectionsCollapsed({...sectionsCollapsed, placement: !sectionsCollapsed.placement})}
+                className="p-2 hover:bg-opacity-20 hover:bg-gray-500 rounded-lg transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {sectionsCollapsed.placement ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+              </button>
+            </div>
+
+            {!sectionsCollapsed.placement && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Offered/Placed Students */}
+                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                  <div className="flex justify-between items-center mb-4">
+                    <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                      ✅ Offered/Placed Students ({analyticsData.placedStudents.length})
+                    </h3>
                 <button
                   onClick={() => exportToCSV(analyticsData.placedStudents, 'placed-students')}
                   className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
@@ -1729,16 +1768,29 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                     Showing 10 of {sortedUnplacedStudents.length} students
                   </div>
                 )}
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Demand vs Supply Analysis */}
-          {demandSupplyData && (
-            <div className="mb-6 p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-              <h2 className="text-xl font-bold mb-6" style={{ color: 'var(--text-primary)' }}>
-                🎯 Role Preferences vs Opportunities Available
+          <div className="mb-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                🎯 Role Preferences vs Opportunities
               </h2>
+              <button
+                onClick={() => setSectionsCollapsed({...sectionsCollapsed, demand: !sectionsCollapsed.demand})}
+                className="p-2 hover:bg-opacity-20 hover:bg-gray-500 rounded-lg transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {sectionsCollapsed.demand ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+              </button>
+            </div>
+
+            {!sectionsCollapsed.demand && demandSupplyData && (
+              <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Student Preferences */}
@@ -1826,14 +1878,26 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
 
           {/* Additional Insights */}
           <div className="mb-6">
-            <h2 className="text-xl font-bold mb-4" style={{ color: 'var(--text-primary)' }}>
-              💡 Additional Insights & Analytics
-            </h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                💡 Additional Insights & Analytics
+              </h2>
+              <button
+                onClick={() => setSectionsCollapsed({...sectionsCollapsed, insights: !sectionsCollapsed.insights})}
+                className="p-2 hover:bg-opacity-20 hover:bg-gray-500 rounded-lg transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {sectionsCollapsed.insights ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
+              </button>
+            </div>
+
+            {!sectionsCollapsed.insights && (
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Top Performing Companies */}
@@ -1994,6 +2058,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                 </div>
               )}
             </div>
+            )}
           </div>
         </>
       )}
@@ -2311,6 +2376,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                             <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
                             <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
                             <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role Tag</th>
+                            <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Applied Date</th>
                             <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Screening Status</th>
                             {(selectedFunnelStage === 'offersMade' || selectedFunnelStage === 'offersAccepted') && (
                               <>
@@ -2334,6 +2400,9 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                               </td>
                               <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
                                 {record.type || record['Type'] || 'N/A'}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--info)' }}>
+                                {record.appliedDate || record['Applied.Timestamp'] || record['StartDateTime'] || 'N/A'}
                               </td>
                               <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
                                 {record.screeningStatus || record['Screening Status'] || 'N/A'}

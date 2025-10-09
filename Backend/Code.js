@@ -31,7 +31,8 @@ const CONFIG = {
 
   COMPANY_TYPES: {
     FULL_TIME: ['Full-Time', 'FTE', 'Permanent'],
-    INTERNSHIP: ['Internship', 'Intern', 'Summer Internship']
+    INTERNSHIP: ['Internship', 'Intern', 'Summer Internship'],
+    PPO: ['PPO', 'Pre-Placement Offer', 'Pre Placement Offer']
   }
 };
 
@@ -147,6 +148,45 @@ function handleRequest(e) {
 
       case 'debugStudentView':
         return createResponse(debugStudentView(e.parameter));
+
+      case 'getAnalyticsData':
+        return createResponse(getAnalyticsData(e.parameter));
+
+      case 'getStudentFunnelData':
+        return createResponse(getStudentFunnelData(e.parameter));
+
+      case 'getDemandSupplyAnalysis':
+        return createResponse(getDemandSupplyAnalysis(e.parameter));
+
+      case 'getMonthlyActivityMetrics':
+        return createResponse(getMonthlyActivityMetrics(e.parameter));
+
+      case 'getHikeAnalysis':
+        return createResponse(getHikeAnalysis(e.parameter));
+
+      case 'getSalaryBreakdown':
+        return createResponse(getSalaryBreakdown(e.parameter));
+
+      case 'getInterviewConversionAnalysis':
+        return createResponse(getInterviewConversionAnalysis(e.parameter));
+
+      case 'getTimelineAnalysis':
+        return createResponse(getTimelineAnalysis(e.parameter));
+
+      case 'getTopPerformingCompanies':
+        return createResponse(getTopPerformingCompanies(e.parameter));
+
+      case 'getRolePreferenceAccuracy':
+        return createResponse(getRolePreferenceAccuracy(e.parameter));
+
+      case 'getStudentPerformanceDistribution':
+        return createResponse(getStudentPerformanceDistribution(e.parameter));
+
+      case 'getUnplacedStudentDetail':
+        return createResponse(getUnplacedStudentDetail(e.parameter));
+
+      case 'getStudentFunnelDetail':
+        return createResponse(getStudentFunnelDetail(e.parameter));
 
       default:
         return createResponse('Invalid action specified', true);
@@ -292,7 +332,16 @@ function filterDataByType(data, dataType) {
     }
 
     if (dataType === 'full-time') {
+      // Include both Full-Time and PPO records since PPO is a subcategory of Full-Time
       return CONFIG.COMPANY_TYPES.FULL_TIME.some(t =>
+        type.toLowerCase().includes(t.toLowerCase())
+      ) || CONFIG.COMPANY_TYPES.PPO.some(t =>
+        type.toLowerCase().includes(t.toLowerCase())
+      );
+    }
+
+    if (dataType === 'ppo') {
+      return CONFIG.COMPANY_TYPES.PPO.some(t =>
         type.toLowerCase().includes(t.toLowerCase())
       );
     }
@@ -387,29 +436,10 @@ function calculateTrends(data, dataType = 'all') {
 function calculateMetrics(data, dataType = 'all') {
   const totalApplications = data.length;
 
-  // Get unique students from Student Data sheet instead of application data
+  // Get unique students from Student Data sheet - ALWAYS use full count (no filtering)
+  // This count remains STATIC across all tabs (Internship, All Details, Full-Time, PPO)
   const studentData = getStudentDataSheetData();
-  let filteredStudentData = studentData;
-
-  // Filter student data by type if needed
-  if (dataType === 'internship') {
-    // Count students who have internship as preferred role
-    filteredStudentData = studentData.filter(student => {
-      const role1 = (student['Role Preferred 1'] || '').toLowerCase();
-      const role2 = (student['Role Preferred 2'] || '').toLowerCase();
-      return role1.includes('intern') || role2.includes('intern');
-    });
-  } else if (dataType === 'full-time') {
-    // Count students who have full-time roles as preferred
-    filteredStudentData = studentData.filter(student => {
-      const role1 = (student['Role Preferred 1'] || '').toLowerCase();
-      const role2 = (student['Role Preferred 2'] || '').toLowerCase();
-      return (!role1.includes('intern') && !role2.includes('intern')) &&
-             (role1 !== '' || role2 !== '');
-    });
-  }
-
-  const totalStudents = filteredStudentData.length;
+  const totalStudents = studentData.length;
 
   // Get unique companies from Student View (ALL available companies/opportunities)
   const studentViewData = getStudentViewSheetData();
@@ -713,11 +743,40 @@ function getFilteredData(params) {
     const dataType = params.dataType || 'all';
     const status = params.status;
     const company = params.company;
+    const startDate = params.startDate;
+    const endDate = params.endDate;
     const limit = params.limit ? parseInt(params.limit) : null; // No limit by default - get all data
 
     const companiesData = getDashboardCompaniesSheetData();
     const detailsData = getDetailsSheetData();
     let filteredData = filterDataByType([...companiesData, ...detailsData], dataType);
+
+    // Helper function to parse date
+    function parseDate(dateString) {
+      if (!dateString) return null;
+      try {
+        const [datePart, timePart] = String(dateString).split(' ');
+        const [day, month, year] = datePart.split('/');
+        const dateObj = new Date(`${year}-${month}-${day}${timePart ? ' ' + timePart : ''}`);
+        return isNaN(dateObj.getTime()) ? null : dateObj;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Date range filtering
+    if (startDate || endDate) {
+      const start = startDate ? parseDate(startDate) : null;
+      const end = endDate ? parseDate(endDate) : null;
+
+      filteredData = filteredData.filter(record => {
+        const recordDate = parseDate(record['Applied.Timestamp'] || record.timestamp);
+        if (!recordDate) return false;
+        if (start && recordDate < start) return false;
+        if (end && recordDate > end) return false;
+        return true;
+      });
+    }
 
     // Additional filtering
     if (status) {
@@ -1996,6 +2055,1496 @@ function debugStudentView(params) {
     };
   } catch (error) {
     Logger.log(`Debug Student View error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+// ============================================
+// ANALYTICS FUNCTIONS
+// ============================================
+
+function getAnalyticsData(params) {
+  try {
+    const dataType = params.dataType || 'all';
+    const startDate = params.startDate;
+    const endDate = params.endDate;
+    const companyFilter = params.companyFilter;
+    const studentFilter = params.studentFilter;
+
+    // Get data from sheets
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    const studentData = getStudentDataSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Helper function to parse date
+    function parseDate(dateString) {
+      if (!dateString) return null;
+      try {
+        const [datePart, timePart] = String(dateString).split(' ');
+        const [day, month, year] = datePart.split('/');
+        const dateObj = new Date(`${year}-${month}-${day}${timePart ? ' ' + timePart : ''}`);
+        return isNaN(dateObj.getTime()) ? null : dateObj;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Apply date range filter
+    if (startDate || endDate) {
+      const start = startDate ? parseDate(startDate) : null;
+      const end = endDate ? parseDate(endDate) : null;
+
+      allData = allData.filter(record => {
+        const recordDate = parseDate(record['Applied.Timestamp'] || record.appliedDate);
+        if (!recordDate) return false;
+        if (start && recordDate < start) return false;
+        if (end && recordDate > end) return false;
+        return true;
+      });
+    }
+
+    // Apply company filter
+    if (companyFilter) {
+      allData = allData.filter(record =>
+        (record['Company Name'] || '').toLowerCase().includes(companyFilter.toLowerCase())
+      );
+    }
+
+    // Apply student filter
+    if (studentFilter) {
+      allData = allData.filter(record =>
+        (record['Student Email'] || '').toLowerCase().includes(studentFilter.toLowerCase()) ||
+        (record['Full Name'] || '').toLowerCase().includes(studentFilter.toLowerCase())
+      );
+    }
+
+    // Helper function to parse CTC
+    function parseCTC(ctcString) {
+      if (!ctcString) return null;
+      const cleanValue = String(ctcString).replace(/,/g, '');
+      const numValue = parseFloat(cleanValue);
+      return isNaN(numValue) ? null : numValue;
+    }
+
+    // Calculate funnel stages
+    const totalApplications = allData.length;
+    const uniqueStudents = new Set(allData.map(r => r['Student Email'])).size;
+    const uniqueCompanies = new Set(allData.map(r => r['Company Name'])).size;
+
+    const shortlisted = allData.filter(record => {
+      const screening = (record['Screening Status'] || '').toLowerCase();
+      const round1 = record['Round 1'] || '';
+      return screening.includes('shortlist') || round1 !== '';
+    }).length;
+
+    const interviewed = allData.filter(record => {
+      return ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+    }).length;
+
+    const offered = allData.filter(record => {
+      const offeredField = (record['Offered?'] || '').toLowerCase();
+      return offeredField === 'yes';
+    }).length;
+
+    const accepted = allData.filter(record => {
+      const offeredField = (record['Offered?'] || '').toLowerCase();
+      const acceptedField = (record['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    }).length;
+
+    // Calculate average CTC for accepted offers
+    const acceptedOffers = allData.filter(record => {
+      const offeredField = (record['Offered?'] || '').toLowerCase();
+      const acceptedField = (record['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    });
+
+    const ctcValues = acceptedOffers
+      .map(record => parseCTC(record['Offered CTC']))
+      .filter(value => value !== null);
+
+    const avgCTC = ctcValues.length > 0
+      ? ctcValues.reduce((sum, val) => sum + val, 0) / ctcValues.length
+      : 0;
+
+    // Calculate interview to hire ratio
+    const uniqueInterviewed = new Set(
+      allData.filter(record =>
+        ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+          record[round] && record[round] !== ''
+        )
+      ).map(r => r['Student Email'])
+    ).size;
+
+    const uniqueHired = new Set(acceptedOffers.map(r => r['Student Email'])).size;
+    const interviewToHireRatio = uniqueInterviewed > 0 ? (uniqueHired / uniqueInterviewed) * 100 : 0;
+
+    // Get offered/placed students (anyone who has been offered)
+    const offeredRecords = allData.filter(record => {
+      const offeredField = (record['Offered?'] || '').toLowerCase();
+      return offeredField === 'yes';
+    });
+
+    const offeredStudentEmails = new Set(offeredRecords.map(r => r['Student Email']));
+
+    const placedStudents = Array.from(offeredStudentEmails).map(email => {
+      const studentRecords = allData.filter(r => r['Student Email'] === email);
+      // Get the offer record (prioritize accepted, then any offered)
+      const offeredRecord = studentRecords.find(r =>
+        (r['Offered?'] || '').toLowerCase() === 'yes' &&
+        (r['Accepted Status'] || '').toLowerCase() === 'yes'
+      ) || studentRecords.find(r => (r['Offered?'] || '').toLowerCase() === 'yes');
+
+      const totalOffers = studentRecords.filter(r => (r['Offered?'] || '').toLowerCase() === 'yes').length;
+
+      // Determine acceptance status
+      const acceptedStatus = (offeredRecord['Accepted Status'] || '').toLowerCase();
+      let acceptanceStatus = 'Pending';
+      if (acceptedStatus === 'yes') {
+        acceptanceStatus = 'Accepted';
+      } else if (acceptedStatus === 'no' || acceptedStatus === 'declined') {
+        acceptanceStatus = 'Declined';
+      }
+
+      return {
+        name: offeredRecord['Full Name'] || '',
+        email: email,
+        company: offeredRecord['Company Name'] || '',
+        role: offeredRecord['Role'] || '',
+        ctc: offeredRecord['Offered CTC'] || 0,
+        offersCount: totalOffers,
+        batch: offeredRecord['Batch'] || '',
+        acceptanceStatus: acceptanceStatus
+      };
+    });
+
+    // Get ALL students from Student Data sheet (including those with 0 applications)
+    const allStudentEmailsFromSheet = new Set(studentData.map(s => s['Student Email']));
+    const allStudentEmails = new Set(allData.map(r => r['Student Email']));
+    const unplacedStudentEmails = Array.from(allStudentEmailsFromSheet).filter(email => !offeredStudentEmails.has(email));
+
+    const unplacedStudents = unplacedStudentEmails.map(email => {
+      const studentRecords = allData.filter(r => r['Student Email'] === email);
+      const totalApps = studentRecords.length;
+
+      // Get student info from Student Data sheet (for students with 0 applications)
+      const studentInfo = studentData.find(s => s['Student Email'] === email) || {};
+
+      const resumeRejects = studentRecords.filter(r => {
+        const screening = (r['Screening Status'] || '').toLowerCase();
+        return screening.includes('cv reject') || screening.includes('resume reject');
+      }).length;
+
+      const interviewRejects = studentRecords.filter(r => {
+        const screening = (r['Screening Status'] || '').toLowerCase();
+        const hasRoundReject = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+          const roundValue = (r[round] || '').toLowerCase();
+          return roundValue.includes('reject');
+        });
+        return screening.includes('closed -') || hasRoundReject;
+      }).length;
+
+      const lastApp = studentRecords
+        .map(r => parseDate(r['Applied.Timestamp']))
+        .filter(d => d !== null)
+        .sort((a, b) => b - a)[0];
+
+      return {
+        name: studentRecords.length > 0 ? studentRecords[0]['Full Name'] : studentInfo['Full Name'] || '',
+        email: email,
+        totalApps: totalApps,
+        resumeRejects: resumeRejects,
+        interviewRejects: interviewRejects,
+        lastAppDate: totalApps === 0 ? 'No applications yet' : (lastApp ? Utilities.formatDate(lastApp, CONFIG.TIMEZONE, "dd/MM/yyyy") : 'N/A'),
+        batch: studentRecords.length > 0 ? studentRecords[0]['Batch'] : studentInfo['Batch'] || ''
+      };
+    });
+
+    // Get STATIC total students count from Student Data sheet (never changes across tabs)
+    const totalStudentsFromSheet = studentData.length;
+
+    // DEBUG: Log the actual student data length
+    Logger.log(`DEBUG getAnalyticsData: dataType=${dataType}, studentData.length=${studentData.length}, uniqueStudents=${uniqueStudents}`);
+
+    return {
+      success: true,
+      data: {
+        totalStudents: totalStudentsFromSheet,
+        _debugInfo: `studentDataLength=${studentData.length}, version=v2_static`,
+        averageCTC: avgCTC,
+        interviewToHireRatio: interviewToHireRatio,
+        totalApplications: totalApplications,
+        uniqueApplicants: uniqueStudents,
+        uniqueCompanies: uniqueCompanies,
+        funnel: {
+          applications: totalApplications,
+          shortlisted: shortlisted,
+          interviewed: interviewed,
+          offered: offered,
+          accepted: accepted
+        },
+        placedStudents: placedStudents,
+        unplacedStudents: unplacedStudents,
+        dataType: dataType,
+        filters: {
+          startDate: startDate || null,
+          endDate: endDate || null,
+          company: companyFilter || null,
+          student: studentFilter || null
+        }
+      }
+    };
+  } catch (error) {
+    Logger.log(`Analytics data error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getStudentFunnelData(params) {
+  try {
+    const studentEmail = params.studentEmail;
+    const dataType = params.dataType || 'all';
+
+    if (!studentEmail) {
+      return { success: false, error: 'Student email is required' };
+    }
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type and student
+    allData = filterDataByType(allData, dataType);
+    const studentRecords = allData.filter(r =>
+      (r['Student Email'] || '').toLowerCase() === studentEmail.toLowerCase()
+    );
+
+    if (studentRecords.length === 0) {
+      return { success: false, error: 'No records found for this student' };
+    }
+
+    // Calculate funnel stages for this student
+    const totalApplied = studentRecords.length;
+
+    const shortlisted = studentRecords.filter(record => {
+      const screening = (record['Screening Status'] || '').toLowerCase();
+      const round1 = record['Round 1'] || '';
+      return screening.includes('shortlist') || round1 !== '';
+    }).length;
+
+    const interviewed = studentRecords.filter(record => {
+      return ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+    }).length;
+
+    const offered = studentRecords.filter(record => {
+      return (record['Offered?'] || '').toLowerCase() === 'yes';
+    }).length;
+
+    const accepted = studentRecords.filter(record => {
+      const offeredField = (record['Offered?'] || '').toLowerCase();
+      const acceptedField = (record['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    }).length;
+
+    // Get detailed applications
+    const applications = studentRecords.map(record => ({
+      company: record['Company Name'] || '',
+      role: record['Role'] || '',
+      roleTag: record['Role Tag'] || '',
+      status: record['Screening Status'] || '',
+      ctc: record['Offered CTC'] || '',
+      offered: (record['Offered?'] || '').toLowerCase() === 'yes',
+      accepted: (record['Accepted Status'] || '').toLowerCase() === 'yes',
+      appliedDate: record['Applied.Timestamp'] || '',
+      rounds: {
+        round1: record['Round 1'] || '',
+        round2: record['Round 2'] || '',
+        round3: record['Round 3'] || '',
+        round4: record['Round 4'] || '',
+        round5: record['Round 5'] || '',
+        round6: record['Round 6'] || ''
+      }
+    }));
+
+    return {
+      success: true,
+      data: {
+        student: {
+          name: studentRecords[0]['Full Name'] || '',
+          email: studentEmail,
+          rollNo: studentRecords[0]['Roll No'] || '',
+          batch: studentRecords[0]['Batch'] || ''
+        },
+        funnel: {
+          applied: totalApplied,
+          shortlisted: shortlisted,
+          interviewed: interviewed,
+          offered: offered,
+          accepted: accepted
+        },
+        applications: applications
+      }
+    };
+  } catch (error) {
+    Logger.log(`Student funnel data error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getDemandSupplyAnalysis(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get student preferences
+    const studentData = getStudentDataSheetData();
+    const totalStudents = studentData.length;
+
+    // Count role preferences
+    const rolePreferences = {};
+
+    studentData.forEach(student => {
+      const role1 = student['Role Preferred 1'] || '';
+      const role2 = student['Role Preferred 2'] || '';
+
+      [role1, role2].forEach(role => {
+        if (role && role.trim() !== '') {
+          rolePreferences[role] = (rolePreferences[role] || 0) + 1;
+        }
+      });
+    });
+
+    // Get opportunities available
+    const studentViewData = getStudentViewSheetData();
+    let filteredOpportunities = dataType === 'all'
+      ? studentViewData
+      : studentViewData.filter(record => {
+          const type = record['Type'] || '';
+          if (dataType === 'internship') {
+            return type.toLowerCase().includes('intern');
+          } else if (dataType === 'full-time') {
+            return type.toLowerCase().includes('full') || type.toLowerCase().includes('ft');
+          }
+          return true;
+        });
+
+    const totalOpportunities = filteredOpportunities.length;
+
+    // Count opportunities by role
+    const roleOpportunities = {};
+
+    filteredOpportunities.forEach(opp => {
+      const role = opp['Role Tag'] || opp['Role'] || 'Other';
+      roleOpportunities[role] = (roleOpportunities[role] || 0) + 1;
+    });
+
+    // Combine and calculate percentages
+    const allRoles = new Set([...Object.keys(rolePreferences), ...Object.keys(roleOpportunities)]);
+
+    const comparison = Array.from(allRoles).map(role => {
+      const demandCount = rolePreferences[role] || 0;
+      const supplyCount = roleOpportunities[role] || 0;
+      const demandPercentage = totalStudents > 0 ? (demandCount / totalStudents) * 100 : 0;
+      const supplyPercentage = totalOpportunities > 0 ? (supplyCount / totalOpportunities) * 100 : 0;
+
+      // Determine match status
+      let matchStatus = 'balanced';
+      const diff = Math.abs(demandPercentage - supplyPercentage);
+      if (diff < 10) {
+        matchStatus = 'balanced';
+      } else if (demandPercentage > supplyPercentage) {
+        matchStatus = 'high-demand';
+      } else {
+        matchStatus = 'surplus';
+      }
+
+      return {
+        role: role,
+        demandCount: demandCount,
+        demandPercentage: demandPercentage.toFixed(1),
+        supplyCount: supplyCount,
+        supplyPercentage: supplyPercentage.toFixed(1),
+        matchStatus: matchStatus
+      };
+    }).sort((a, b) => b.demandPercentage - a.demandPercentage);
+
+    return {
+      success: true,
+      data: {
+        totalStudents: totalStudents,
+        totalOpportunities: totalOpportunities,
+        comparison: comparison
+      }
+    };
+  } catch (error) {
+    Logger.log(`Demand supply analysis error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getMonthlyActivityMetrics(params) {
+  try {
+    const month = params.month; // Format: "01" for January
+    const year = params.year; // Format: "2025"
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Helper function to parse date
+    function parseDate(dateString) {
+      if (!dateString) return null;
+      try {
+        const [datePart, timePart] = String(dateString).split(' ');
+        const [day, monthPart, yearPart] = datePart.split('/');
+        const dateObj = new Date(`${yearPart}-${monthPart}-${day}${timePart ? ' ' + timePart : ''}`);
+        return isNaN(dateObj.getTime()) ? null : dateObj;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Filter by month/year if provided
+    if (month && year) {
+      allData = allData.filter(record => {
+        const recordDate = parseDate(record['Applied.Timestamp']);
+        if (!recordDate) return false;
+        return recordDate.getMonth() + 1 === parseInt(month) &&
+               recordDate.getFullYear() === parseInt(year);
+      });
+    }
+
+    // Calculate metrics
+    const totalAppsReceived = allData.length;
+    const uniqueApplicants = new Set(allData.map(r => r['Student Email'])).size;
+
+    const interviewsScheduled = allData.filter(record => {
+      return ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+        const roundValue = (record[round] || '').toLowerCase();
+        return roundValue.includes('schedule') || roundValue !== '';
+      });
+    }).length;
+
+    const interviewsCompleted = allData.filter(record => {
+      const screening = (record['Screening Status'] || '').toLowerCase();
+      return screening.includes('completed') || screening.includes('cleared') ||
+             ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+        const roundValue = (record[round] || '').toLowerCase();
+        return roundValue.includes('cleared') || roundValue.includes('passed');
+      });
+    }).length;
+
+    const rejectedPostInterview = allData.filter(record => {
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+      const screening = (record['Screening Status'] || '').toLowerCase();
+      const isRejected = screening.includes('reject') || screening.includes('closed -');
+      return hasInterview && isRejected;
+    }).length;
+
+    const ongoingInterviews = allData.filter(record => {
+      const openClose = (record['Open/Close'] || '').toLowerCase();
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+      return openClose === 'open' && hasInterview;
+    }).length;
+
+    const completionRate = interviewsScheduled > 0
+      ? (interviewsCompleted / interviewsScheduled) * 100
+      : 0;
+
+    const postInterviewSuccessRate = interviewsCompleted > 0
+      ? ((interviewsCompleted - rejectedPostInterview) / interviewsCompleted) * 100
+      : 0;
+
+    return {
+      success: true,
+      data: {
+        totalAppsReceived: totalAppsReceived,
+        uniqueApplicants: uniqueApplicants,
+        interviewsScheduled: interviewsScheduled,
+        interviewsCompleted: interviewsCompleted,
+        rejectedPostInterview: rejectedPostInterview,
+        ongoingInterviews: ongoingInterviews,
+        completionRate: completionRate.toFixed(1),
+        postInterviewSuccessRate: postInterviewSuccessRate.toFixed(1),
+        month: month,
+        year: year,
+        dataType: dataType
+      }
+    };
+  } catch (error) {
+    Logger.log(`Monthly activity metrics error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+// ============================================
+// ADDITIONAL ANALYTICS FUNCTIONS
+// ============================================
+
+function getHikeAnalysis(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data from sheets
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Filter for placed students with offered and accepted
+    const placedData = allData.filter(record => {
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+      const accepted = (record['Accepted Status'] || '').toLowerCase() === 'yes';
+      return offered && accepted;
+    });
+
+    // Helper to parse CTC
+    function parseCTC(ctcString) {
+      if (!ctcString) return null;
+      const cleanValue = String(ctcString).replace(/,/g, '');
+      const numValue = parseFloat(cleanValue);
+      return isNaN(numValue) ? null : numValue;
+    }
+
+    // Calculate hikes for students with pre-SSB data
+    const hikeData = [];
+    const studentHikes = new Map();
+
+    placedData.forEach(record => {
+      const studentEmail = record['Student Email'];
+      const preSSBSalary = parseCTC(record['Initial CTC']); // Assuming this is pre-SSB
+      const postSSBSalary = parseCTC(record['Offered CTC']);
+
+      if (preSSBSalary && postSSBSalary && preSSBSalary > 0) {
+        const hikePercent = ((postSSBSalary - preSSBSalary) / preSSBSalary) * 100;
+        const hikeAbsolute = postSSBSalary - preSSBSalary;
+
+        hikeData.push({
+          studentName: record['Full Name'] || studentEmail,
+          studentEmail: studentEmail,
+          preSSBSalary: preSSBSalary,
+          postSSBSalary: postSSBSalary,
+          hikePercent: hikePercent,
+          hikeAbsolute: hikeAbsolute,
+          company: record['Company Name'],
+          role: record['Role']
+        });
+
+        studentHikes.set(studentEmail, hikePercent);
+      }
+    });
+
+    // Sort by hike percentage
+    hikeData.sort((a, b) => b.hikePercent - a.hikePercent);
+
+    // Calculate statistics
+    const avgHike = hikeData.length > 0
+      ? hikeData.reduce((sum, h) => sum + h.hikePercent, 0) / hikeData.length
+      : 0;
+
+    const medianHike = hikeData.length > 0
+      ? hikeData[Math.floor(hikeData.length / 2)].hikePercent
+      : 0;
+
+    // Distribution by ranges
+    const hikeDistribution = {
+      'below20': hikeData.filter(h => h.hikePercent < 20).length,
+      '20to40': hikeData.filter(h => h.hikePercent >= 20 && h.hikePercent < 40).length,
+      '40to60': hikeData.filter(h => h.hikePercent >= 40 && h.hikePercent < 60).length,
+      '60to100': hikeData.filter(h => h.hikePercent >= 60 && h.hikePercent < 100).length,
+      'above100': hikeData.filter(h => h.hikePercent >= 100).length
+    };
+
+    return {
+      success: true,
+      data: {
+        avgHike: avgHike.toFixed(1),
+        medianHike: medianHike.toFixed(1),
+        totalWithHikeData: hikeData.length,
+        totalPlaced: placedData.length,
+        topHikes: hikeData.slice(0, 20),
+        hikeDistribution: hikeDistribution,
+        allHikes: hikeData
+      }
+    };
+  } catch (error) {
+    Logger.log(`Hike analysis error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getSalaryBreakdown(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Filter for placed students
+    const placedData = allData.filter(record => {
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+      const accepted = (record['Accepted Status'] || '').toLowerCase() === 'yes';
+      return offered && accepted;
+    });
+
+    function parseCTC(ctcString) {
+      if (!ctcString) return null;
+      const cleanValue = String(ctcString).replace(/,/g, '');
+      const numValue = parseFloat(cleanValue);
+      return isNaN(numValue) ? null : numValue;
+    }
+
+    // Calculate salary statistics
+    const salaries = placedData
+      .map(r => parseCTC(r['Offered CTC']))
+      .filter(s => s !== null && s > 0);
+
+    const avgSalary = salaries.length > 0
+      ? salaries.reduce((sum, s) => sum + s, 0) / salaries.length
+      : 0;
+
+    const medianSalary = salaries.length > 0
+      ? salaries.sort((a, b) => a - b)[Math.floor(salaries.length / 2)]
+      : 0;
+
+    const maxSalary = salaries.length > 0 ? Math.max(...salaries) : 0;
+    const minSalary = salaries.length > 0 ? Math.min(...salaries) : 0;
+
+    // Salary distribution
+    const isInternship = dataType === 'internship';
+    let salaryDistribution;
+
+    if (isInternship) {
+      // Stipend ranges in thousands
+      salaryDistribution = {
+        'below15k': salaries.filter(s => s < 15000).length,
+        '15to25k': salaries.filter(s => s >= 15000 && s < 25000).length,
+        '25to35k': salaries.filter(s => s >= 25000 && s < 35000).length,
+        '35to50k': salaries.filter(s => s >= 35000 && s < 50000).length,
+        '50to75k': salaries.filter(s => s >= 50000 && s < 75000).length,
+        'above75k': salaries.filter(s => s >= 75000).length
+      };
+    } else {
+      // CTC ranges in lakhs
+      salaryDistribution = {
+        'below5L': salaries.filter(s => s < 500000).length,
+        '5to10L': salaries.filter(s => s >= 500000 && s < 1000000).length,
+        '10to15L': salaries.filter(s => s >= 1000000 && s < 1500000).length,
+        '15to20L': salaries.filter(s => s >= 1500000 && s < 2000000).length,
+        '20to25L': salaries.filter(s => s >= 2000000 && s < 2500000).length,
+        'above25L': salaries.filter(s => s >= 2500000).length
+      };
+    }
+
+    // Salary by role
+    const roleMap = new Map();
+    placedData.forEach(record => {
+      const role = record['Role Tag'] || record['Role'] || 'Others';
+      const salary = parseCTC(record['Offered CTC']);
+
+      if (salary) {
+        if (!roleMap.has(role)) {
+          roleMap.set(role, {
+            role: role,
+            salaries: [],
+            count: 0
+          });
+        }
+        roleMap.get(role).salaries.push(salary);
+        roleMap.get(role).count++;
+      }
+    });
+
+    const salaryByRole = Array.from(roleMap.values()).map(roleData => ({
+      role: roleData.role,
+      avgCTC: roleData.salaries.reduce((sum, s) => sum + s, 0) / roleData.salaries.length,
+      medianCTC: roleData.salaries.sort((a, b) => a - b)[Math.floor(roleData.salaries.length / 2)],
+      maxCTC: Math.max(...roleData.salaries),
+      minCTC: Math.min(...roleData.salaries),
+      count: roleData.count
+    })).sort((a, b) => b.avgCTC - a.avgCTC);
+
+    // Top paying companies
+    const companyMap = new Map();
+    placedData.forEach(record => {
+      const company = record['Company Name'];
+      const salary = parseCTC(record['Offered CTC']);
+
+      if (salary && company) {
+        if (!companyMap.has(company)) {
+          companyMap.set(company, {
+            company: company,
+            salaries: [],
+            count: 0,
+            roles: new Set()
+          });
+        }
+        companyMap.get(company).salaries.push(salary);
+        companyMap.get(company).count++;
+        if (record['Role']) {
+          companyMap.get(company).roles.add(record['Role']);
+        }
+      }
+    });
+
+    const topPayingCompanies = Array.from(companyMap.values())
+      .map(compData => ({
+        company: compData.company,
+        avgCTC: compData.salaries.reduce((sum, s) => sum + s, 0) / compData.salaries.length,
+        count: compData.count,
+        roles: Array.from(compData.roles)
+      }))
+      .sort((a, b) => b.avgCTC - a.avgCTC)
+      .slice(0, 10);
+
+    return {
+      success: true,
+      data: {
+        avgSalary: avgSalary,
+        medianSalary: medianSalary,
+        maxSalary: maxSalary,
+        minSalary: minSalary,
+        totalPlacements: placedData.length,
+        salaryDistribution: salaryDistribution,
+        salaryByRole: salaryByRole,
+        topPayingCompanies: topPayingCompanies,
+        dataType: dataType
+      }
+    };
+  } catch (error) {
+    Logger.log(`Salary breakdown error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getInterviewConversionAnalysis(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Students who interviewed (had at least one round)
+    const interviewedStudents = new Set();
+    const hiredStudents = new Set();
+
+    allData.forEach(record => {
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+
+      if (hasInterview) {
+        interviewedStudents.add(record['Student Email']);
+
+        const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+        if (offered) {
+          hiredStudents.add(record['Student Email']);
+        }
+      }
+    });
+
+    const totalInterviewed = interviewedStudents.size;
+    const totalHired = hiredStudents.size;
+    const conversionRate = totalInterviewed > 0
+      ? (totalHired / totalInterviewed) * 100
+      : 0;
+
+    // Conversion by round
+    const roundAnalysis = [];
+    for (let i = 1; i <= 6; i++) {
+      const roundName = `Round ${i}`;
+      const appeared = allData.filter(r => r[roundName] && r[roundName] !== '').length;
+      const nextRound = i < 6 ? `Round ${i + 1}` : null;
+      const cleared = nextRound
+        ? allData.filter(r => r[roundName] && r[roundName] !== '' && r[nextRound] && r[nextRound] !== '').length
+        : allData.filter(r => r[roundName] && r[roundName] !== '' && (r['Offered?'] || '').toLowerCase() === 'yes').length;
+
+      const successRate = appeared > 0 ? (cleared / appeared) * 100 : 0;
+
+      roundAnalysis.push({
+        round: roundName,
+        appeared: appeared,
+        cleared: cleared,
+        successRate: successRate.toFixed(1)
+      });
+    }
+
+    // Conversion by role
+    const roleMap = new Map();
+    allData.forEach(record => {
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+
+      if (hasInterview) {
+        const role = record['Role Tag'] || record['Role'] || 'Others';
+        const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+
+        if (!roleMap.has(role)) {
+          roleMap.set(role, { interviewed: 0, hired: 0 });
+        }
+
+        roleMap.get(role).interviewed++;
+        if (offered) {
+          roleMap.get(role).hired++;
+        }
+      }
+    });
+
+    const conversionByRole = Array.from(roleMap.entries()).map(([role, data]) => ({
+      role: role,
+      interviewed: data.interviewed,
+      hired: data.hired,
+      successRate: data.interviewed > 0 ? ((data.hired / data.interviewed) * 100).toFixed(1) : '0'
+    })).sort((a, b) => parseFloat(b.successRate) - parseFloat(a.successRate));
+
+    // Conversion by company
+    const companyMap = new Map();
+    allData.forEach(record => {
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+
+      if (hasInterview) {
+        const company = record['Company Name'];
+        const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+
+        if (!companyMap.has(company)) {
+          companyMap.set(company, { interviewed: 0, hired: 0 });
+        }
+
+        companyMap.get(company).interviewed++;
+        if (offered) {
+          companyMap.get(company).hired++;
+        }
+      }
+    });
+
+    const conversionByCompany = Array.from(companyMap.entries()).map(([company, data]) => ({
+      company: company,
+      interviewed: data.interviewed,
+      hired: data.hired,
+      hirePercentage: data.interviewed > 0 ? ((data.hired / data.interviewed) * 100).toFixed(1) : '0'
+    })).sort((a, b) => parseFloat(b.hirePercentage) - parseFloat(a.hirePercentage));
+
+    return {
+      success: true,
+      data: {
+        totalInterviewed: totalInterviewed,
+        totalHired: totalHired,
+        conversionRate: conversionRate.toFixed(1),
+        roundAnalysis: roundAnalysis,
+        conversionByRole: conversionByRole,
+        conversionByCompany: conversionByCompany
+      }
+    };
+  } catch (error) {
+    Logger.log(`Interview conversion analysis error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getTimelineAnalysis(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    function parseDate(dateString) {
+      if (!dateString) return null;
+      try {
+        const [datePart] = String(dateString).split(' ');
+        const [day, month, year] = datePart.split('/');
+        const dateObj = new Date(`${year}-${month}-${day}`);
+        return isNaN(dateObj.getTime()) ? null : dateObj;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function daysBetween(date1, date2) {
+      if (!date1 || !date2) return null;
+      return Math.floor((date2 - date1) / (1000 * 60 * 60 * 24));
+    }
+
+    // Calculate average days from application to offer
+    const timelines = [];
+    allData.forEach(record => {
+      const appliedDate = parseDate(record['Applied.Timestamp'] || record.appliedDate);
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+
+      if (appliedDate && offered) {
+        // Try to find offer date from feedback or timestamps
+        // For now, we'll use end date if available
+        const offerDate = parseDate(record['End Date']);
+        if (offerDate) {
+          const daysToOffer = daysBetween(appliedDate, offerDate);
+          if (daysToOffer !== null && daysToOffer >= 0) {
+            timelines.push({
+              company: record['Company Name'],
+              daysToOffer: daysToOffer
+            });
+          }
+        }
+      }
+    });
+
+    const avgDaysToOffer = timelines.length > 0
+      ? timelines.reduce((sum, t) => sum + t.daysToOffer, 0) / timelines.length
+      : 0;
+
+    // Find fastest and slowest companies
+    const fastest = timelines.length > 0
+      ? timelines.sort((a, b) => a.daysToOffer - b.daysToOffer)[0]
+      : null;
+
+    const slowest = timelines.length > 0
+      ? timelines.sort((a, b) => b.daysToOffer - a.daysToOffer)[0]
+      : null;
+
+    return {
+      success: true,
+      data: {
+        avgDaysToOffer: avgDaysToOffer.toFixed(1),
+        fastestCompany: fastest ? fastest.company : 'N/A',
+        fastestDays: fastest ? fastest.daysToOffer : 0,
+        slowestCompany: slowest ? slowest.company : 'N/A',
+        slowestDays: slowest ? slowest.daysToOffer : 0,
+        totalAnalyzed: timelines.length
+      }
+    };
+  } catch (error) {
+    Logger.log(`Timeline analysis error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getTopPerformingCompanies(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    const companyMap = new Map();
+
+    allData.forEach(record => {
+      const company = record['Company Name'];
+      if (!company) return;
+
+      if (!companyMap.has(company)) {
+        companyMap.set(company, {
+          company: company,
+          totalApplications: 0,
+          totalInterviews: 0,
+          totalOffers: 0,
+          totalAccepted: 0,
+          salaries: []
+        });
+      }
+
+      const compData = companyMap.get(company);
+      compData.totalApplications++;
+
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        record[round] && record[round] !== ''
+      );
+      if (hasInterview) compData.totalInterviews++;
+
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+      if (offered) compData.totalOffers++;
+
+      const accepted = (record['Accepted Status'] || '').toLowerCase() === 'yes';
+      if (accepted) compData.totalAccepted++;
+
+      const salary = parseFloat((record['Offered CTC'] || '').toString().replace(/,/g, ''));
+      if (!isNaN(salary) && salary > 0) {
+        compData.salaries.push(salary);
+      }
+    });
+
+    const companies = Array.from(companyMap.values()).map(comp => ({
+      company: comp.company,
+      offerAcceptanceRate: comp.totalOffers > 0
+        ? ((comp.totalAccepted / comp.totalOffers) * 100).toFixed(1)
+        : '0',
+      interviewToHireRatio: comp.totalInterviews > 0
+        ? ((comp.totalOffers / comp.totalInterviews) * 100).toFixed(1)
+        : '0',
+      avgCTC: comp.salaries.length > 0
+        ? comp.salaries.reduce((sum, s) => sum + s, 0) / comp.salaries.length
+        : 0,
+      totalPlacements: comp.totalAccepted
+    }));
+
+    // Top by acceptance rate
+    const topByAcceptance = [...companies]
+      .filter(c => c.totalPlacements > 0)
+      .sort((a, b) => parseFloat(b.offerAcceptanceRate) - parseFloat(a.offerAcceptanceRate))
+      .slice(0, 5);
+
+    // Top by hire ratio
+    const topByHireRatio = [...companies]
+      .filter(c => c.totalPlacements > 0)
+      .sort((a, b) => parseFloat(b.interviewToHireRatio) - parseFloat(a.interviewToHireRatio))
+      .slice(0, 5);
+
+    // Top by CTC
+    const topByCTC = [...companies]
+      .filter(c => c.avgCTC > 0)
+      .sort((a, b) => b.avgCTC - a.avgCTC)
+      .slice(0, 5);
+
+    return {
+      success: true,
+      data: {
+        topByAcceptance: topByAcceptance,
+        topByHireRatio: topByHireRatio,
+        topByCTC: topByCTC
+      }
+    };
+  } catch (error) {
+    Logger.log(`Top performing companies error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getRolePreferenceAccuracy(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    const studentData = getStudentDataSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Filter for placed students
+    const placedData = allData.filter(record => {
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+      const accepted = (record['Accepted Status'] || '').toLowerCase() === 'yes';
+      return offered && accepted;
+    });
+
+    // Create map of student preferences
+    const prefMap = new Map();
+    studentData.forEach(student => {
+      prefMap.set(student['Student Email'], {
+        pref1: student['Role Preferred 1'],
+        pref2: student['Role Preferred 2']
+      });
+    });
+
+    let gotPref1 = 0;
+    let gotPref2 = 0;
+    let gotNeither = 0;
+    const total = placedData.length;
+
+    placedData.forEach(record => {
+      const email = record['Student Email'];
+      const actualRole = (record['Role Tag'] || record['Role'] || '').toLowerCase();
+      const prefs = prefMap.get(email);
+
+      if (prefs) {
+        const pref1 = (prefs.pref1 || '').toLowerCase();
+        const pref2 = (prefs.pref2 || '').toLowerCase();
+
+        if (actualRole.includes(pref1) || pref1.includes(actualRole)) {
+          gotPref1++;
+        } else if (actualRole.includes(pref2) || pref2.includes(actualRole)) {
+          gotPref2++;
+        } else {
+          gotNeither++;
+        }
+      } else {
+        gotNeither++; // No preference data available
+      }
+    });
+
+    return {
+      success: true,
+      data: {
+        totalPlaced: total,
+        gotPref1: gotPref1,
+        gotPref1Percent: total > 0 ? ((gotPref1 / total) * 100).toFixed(1) : '0',
+        gotPref2: gotPref2,
+        gotPref2Percent: total > 0 ? ((gotPref2 / total) * 100).toFixed(1) : '0',
+        gotNeither: gotNeither,
+        gotNeitherPercent: total > 0 ? ((gotNeither / total) * 100).toFixed(1) : '0'
+      }
+    };
+  } catch (error) {
+    Logger.log(`Role preference accuracy error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getStudentPerformanceDistribution(params) {
+  try {
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type
+    allData = filterDataByType(allData, dataType);
+
+    // Count applications per student
+    const studentAppCount = new Map();
+    const studentSuccessMap = new Map();
+
+    allData.forEach(record => {
+      const email = record['Student Email'];
+
+      if (!studentAppCount.has(email)) {
+        studentAppCount.set(email, 0);
+        studentSuccessMap.set(email, false);
+      }
+
+      studentAppCount.set(email, studentAppCount.get(email) + 1);
+
+      const offered = (record['Offered?'] || '').toLowerCase() === 'yes';
+      if (offered) {
+        studentSuccessMap.set(email, true);
+      }
+    });
+
+    // Distribution by application count ranges
+    const dist = {
+      '0-2': { count: 0, successful: 0 },
+      '3-5': { count: 0, successful: 0 },
+      '6-10': { count: 0, successful: 0 },
+      '10+': { count: 0, successful: 0 }
+    };
+
+    studentAppCount.forEach((appCount, email) => {
+      const isSuccessful = studentSuccessMap.get(email);
+
+      if (appCount <= 2) {
+        dist['0-2'].count++;
+        if (isSuccessful) dist['0-2'].successful++;
+      } else if (appCount <= 5) {
+        dist['3-5'].count++;
+        if (isSuccessful) dist['3-5'].successful++;
+      } else if (appCount <= 10) {
+        dist['6-10'].count++;
+        if (isSuccessful) dist['6-10'].successful++;
+      } else {
+        dist['10+'].count++;
+        if (isSuccessful) dist['10+'].successful++;
+      }
+    });
+
+    // Calculate success rates
+    const distribution = Object.entries(dist).map(([range, data]) => ({
+      range: range,
+      studentCount: data.count,
+      successfulCount: data.successful,
+      successRate: data.count > 0 ? ((data.successful / data.count) * 100).toFixed(1) : '0'
+    }));
+
+    return {
+      success: true,
+      data: {
+        distribution: distribution,
+        totalStudents: studentAppCount.size
+      }
+    };
+  } catch (error) {
+    Logger.log(`Student performance distribution error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getUnplacedStudentDetail(params) {
+  try {
+    const studentEmail = params.studentEmail;
+    if (!studentEmail) {
+      return { success: false, error: 'Student email required' };
+    }
+
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    const studentData = getStudentDataSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type and student
+    allData = filterDataByType(allData, dataType);
+    const studentRecords = allData.filter(r => r['Student Email'] === studentEmail);
+
+    if (studentRecords.length === 0) {
+      return { success: false, error: 'No data found for student' };
+    }
+
+    // Get student info
+    const studentInfo = studentData.find(s => s['Student Email'] === studentEmail) || {};
+
+    // Calculate statistics
+    const totalApplications = studentRecords.length;
+
+    const resumeRejects = studentRecords.filter(r => {
+      const screening = (r['Screening Status'] || '').toLowerCase();
+      return screening.includes('cv reject') || screening.includes('resume reject');
+    }).length;
+
+    const interviewRejects = studentRecords.filter(r => {
+      const screening = (r['Screening Status'] || '').toLowerCase();
+      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        r[round] && r[round] !== ''
+      );
+      return hasInterview && (screening.includes('reject') || screening.includes('closed -'));
+    }).length;
+
+    const active = studentRecords.filter(r => {
+      const openClose = (r['Open/Close'] || '').toLowerCase();
+      return openClose === 'open';
+    }).length;
+
+    const shortlisted = studentRecords.filter(r => {
+      const screening = (r['Screening Status'] || '').toLowerCase();
+      return screening.includes('shortlist');
+    }).length;
+
+    const interviewed = studentRecords.filter(r => {
+      return ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        r[round] && r[round] !== ''
+      );
+    }).length;
+
+    // Application breakdown
+    const applications = studentRecords.map(r => ({
+      company: r['Company Name'],
+      role: r['Role'],
+      roleTag: r['Role Tag'],
+      status: r['Screening Status'],
+      appliedDate: r['Applied.Timestamp'] || r.appliedDate,
+      openClose: r['Open/Close'],
+      rounds: {
+        round1: r['Round 1'],
+        round2: r['Round 2'],
+        round3: r['Round 3'],
+        round4: r['Round 4'],
+        round5: r['Round 5'],
+        round6: r['Round 6']
+      }
+    }));
+
+    return {
+      success: true,
+      data: {
+        studentInfo: {
+          name: studentRecords[0]['Full Name'] || studentEmail,
+          email: studentEmail,
+          rollNo: studentRecords[0]['Roll No'] || 'N/A',
+          batch: studentRecords[0]['Batch'] || 'N/A',
+          rolePref1: studentInfo['Role Preferred 1'] || 'N/A',
+          rolePref2: studentInfo['Role Preferred 2'] || 'N/A'
+        },
+        summary: {
+          totalApplications: totalApplications,
+          active: active,
+          shortlisted: shortlisted,
+          shortlistRate: totalApplications > 0 ? ((shortlisted / totalApplications) * 100).toFixed(1) : '0',
+          interviewed: interviewed,
+          interviewRate: totalApplications > 0 ? ((interviewed / totalApplications) * 100).toFixed(1) : '0',
+          resumeRejects: resumeRejects,
+          interviewRejects: interviewRejects
+        },
+        applications: applications
+      }
+    };
+  } catch (error) {
+    Logger.log(`Unplaced student detail error: ${error}`);
+    return { success: false, error: error.toString() };
+  }
+}
+
+function getStudentFunnelDetail(params) {
+  try {
+    const studentEmail = params.studentEmail;
+    if (!studentEmail) {
+      return { success: false, error: 'Student email required' };
+    }
+
+    const dataType = params.dataType || 'all';
+
+    // Get data
+    const companiesData = getDashboardCompaniesSheetData();
+    const detailsData = getDetailsSheetData();
+    const studentData = getStudentDataSheetData();
+    let allData = [...companiesData, ...detailsData];
+
+    // Filter by data type and student
+    allData = filterDataByType(allData, dataType);
+    const studentRecords = allData.filter(r => r['Student Email'] === studentEmail);
+
+    if (studentRecords.length === 0) {
+      return { success: false, error: 'No data found for student' };
+    }
+
+    // Get student info
+    const studentInfo = studentData.find(s => s['Student Email'] === studentEmail) || {};
+
+    // Calculate personal funnel
+    const applied = studentRecords.length;
+
+    const shortlisted = studentRecords.filter(r => {
+      const screening = (r['Screening Status'] || '').toLowerCase();
+      const round1 = r['Round 1'] || '';
+      return screening.includes('shortlist') || round1 !== '';
+    }).length;
+
+    const interviewed = studentRecords.filter(r => {
+      return ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
+        r[round] && r[round] !== ''
+      );
+    }).length;
+
+    const offered = studentRecords.filter(r => {
+      const offeredField = (r['Offered?'] || '').toLowerCase();
+      return offeredField === 'yes';
+    }).length;
+
+    const accepted = studentRecords.filter(r => {
+      const offeredField = (r['Offered?'] || '').toLowerCase();
+      const acceptedField = (r['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    }).length;
+
+    function parseCTC(ctcString) {
+      if (!ctcString) return null;
+      const cleanValue = String(ctcString).replace(/,/g, '');
+      const numValue = parseFloat(cleanValue);
+      return isNaN(numValue) ? null : numValue;
+    }
+
+    // Salary info for placed students
+    let salaryInfo = null;
+    const acceptedRecord = studentRecords.find(r => {
+      const offeredField = (r['Offered?'] || '').toLowerCase();
+      const acceptedField = (r['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    });
+
+    if (acceptedRecord) {
+      const preSSB = parseCTC(acceptedRecord['Initial CTC']);
+      const postSSB = parseCTC(acceptedRecord['Offered CTC']);
+
+      if (preSSB && postSSB && preSSB > 0) {
+        const hike = ((postSSB - preSSB) / preSSB) * 100;
+        salaryInfo = {
+          preSSB: preSSB,
+          postSSB: postSSB,
+          hike: hike.toFixed(1),
+          hikeAbsolute: postSSB - preSSB
+        };
+      } else if (postSSB) {
+        salaryInfo = {
+          preSSB: null,
+          postSSB: postSSB,
+          hike: null,
+          hikeAbsolute: null
+        };
+      }
+    }
+
+    // Application history
+    const applicationHistory = studentRecords.map(r => ({
+      company: r['Company Name'],
+      role: r['Role'],
+      roleTag: r['Role Tag'],
+      status: r['Screening Status'],
+      ctc: r['Offered CTC'],
+      appliedDate: r['Applied.Timestamp'] || r.appliedDate,
+      offered: r['Offered?'],
+      accepted: r['Accepted Status'],
+      rounds: {
+        round1: r['Round 1'],
+        round2: r['Round 2'],
+        round3: r['Round 3'],
+        round4: r['Round 4'],
+        round5: r['Round 5'],
+        round6: r['Round 6']
+      }
+    }));
+
+    return {
+      success: true,
+      data: {
+        studentInfo: {
+          name: studentRecords[0]['Full Name'] || studentEmail,
+          email: studentEmail,
+          rollNo: studentRecords[0]['Roll No'] || 'N/A',
+          batch: studentRecords[0]['Batch'] || 'N/A',
+          rolePref1: studentInfo['Role Preferred 1'] || 'N/A',
+          rolePref2: studentInfo['Role Preferred 2'] || 'N/A',
+          status: accepted > 0 ? 'Placed' : (offered > 0 ? 'Offer Received' : (interviewed > 0 ? 'In Progress' : 'Unplaced'))
+        },
+        funnel: {
+          applied: applied,
+          shortlisted: shortlisted,
+          interviewed: interviewed,
+          offered: offered,
+          accepted: accepted,
+          shortlistRate: applied > 0 ? ((shortlisted / applied) * 100).toFixed(1) : '0',
+          interviewRate: shortlisted > 0 ? ((interviewed / shortlisted) * 100).toFixed(1) : '0',
+          offerRate: interviewed > 0 ? ((offered / interviewed) * 100).toFixed(1) : '0',
+          acceptRate: offered > 0 ? ((accepted / offered) * 100).toFixed(1) : '0'
+        },
+        salaryInfo: salaryInfo,
+        applicationHistory: applicationHistory
+      }
+    };
+  } catch (error) {
+    Logger.log(`Student funnel detail error: ${error}`);
     return { success: false, error: error.toString() };
   }
 }

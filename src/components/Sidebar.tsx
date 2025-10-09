@@ -1,3 +1,4 @@
+import { NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -10,7 +11,6 @@ import {
 
 interface SidebarProps {
   currentPage: string;
-  onPageChange: (page: string) => void;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }
@@ -23,7 +23,7 @@ const navigationItems = [
   { id: 'export', label: 'Export', icon: Download },
 ];
 
-export default function Sidebar({ currentPage, onPageChange, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ currentPage, collapsed = false, onToggleCollapsed }: SidebarProps) {
   return (
     <div
       className={`h-screen transition-all duration-300 flex flex-col border-r ${
@@ -94,16 +94,16 @@ export default function Sidebar({ currentPage, onPageChange, collapsed = false, 
             const isActive = currentPage === item.id;
 
             return (
-              <button
+              <NavLink
                 key={item.id}
-                onClick={() => onPageChange(item.id)}
+                to={`/${item.id}`}
                 className={`w-full flex items-center rounded-lg transition-all duration-200 group relative ${
                   collapsed ? 'justify-center px-3 py-3' : 'px-3 py-2.5'
                 }`}
-                style={{
-                  backgroundColor: isActive ? 'var(--primary)' : 'transparent',
-                  color: isActive ? 'white' : 'var(--sidebar-text)',
-                }}
+                style={({ isActive: active }) => ({
+                  backgroundColor: active ? 'var(--primary)' : 'transparent',
+                  color: active ? 'white' : 'var(--sidebar-text)',
+                })}
                 onMouseEnter={(e) => {
                   if (!isActive) {
                     e.currentTarget.style.backgroundColor = 'var(--sidebar-hover)';
@@ -124,7 +124,7 @@ export default function Sidebar({ currentPage, onPageChange, collapsed = false, 
                     {item.label}
                   </div>
                 )}
-              </button>
+              </NavLink>
             );
           })}
         </div>

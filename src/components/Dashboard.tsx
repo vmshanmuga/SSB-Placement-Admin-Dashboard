@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { auth } from '@/lib/auth';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
@@ -9,9 +10,12 @@ import AnalyticsPage from '@/components/pages/AnalyticsPage';
 import ExportPage from '@/components/pages/ExportPage';
 
 export default function Dashboard() {
-  const [currentPage, setCurrentPage] = useState('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const location = useLocation();
   const userInfo = auth.getCurrentUser();
+
+  // Extract current page from URL
+  const currentPage = location.pathname.split('/')[1] || 'overview';
 
   const handleLogout = async () => {
     try {
@@ -22,29 +26,11 @@ export default function Dashboard() {
     }
   };
 
-  const renderCurrentPage = () => {
-    switch (currentPage) {
-      case 'overview':
-        return <OverviewPage />;
-      case 'students':
-        return <StudentsPage />;
-      case 'companies':
-        return <CompaniesPage />;
-      case 'analytics':
-        return <AnalyticsPage />;
-      case 'export':
-        return <ExportPage />;
-      default:
-        return <OverviewPage />;
-    }
-  };
-
   return (
     <div className="flex h-screen" style={{ backgroundColor: 'var(--background)' }}>
       {/* Sidebar */}
       <Sidebar
         currentPage={currentPage}
-        onPageChange={setCurrentPage}
         collapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
@@ -60,7 +46,15 @@ export default function Dashboard() {
 
         {/* Page Content */}
         <main className="flex-1 overflow-auto" style={{ backgroundColor: 'var(--background)' }}>
-          {renderCurrentPage()}
+          <Routes>
+            <Route path="/" element={<Navigate to="/overview" replace />} />
+            <Route path="/overview" element={<OverviewPage />} />
+            <Route path="/students" element={<StudentsPage />} />
+            <Route path="/companies" element={<CompaniesPage />} />
+            <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/export" element={<ExportPage />} />
+            <Route path="*" element={<Navigate to="/overview" replace />} />
+          </Routes>
         </main>
       </div>
     </div>
