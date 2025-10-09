@@ -34,19 +34,6 @@ export default function Login() {
     }
   };
 
-  const testBackend = async () => {
-    try {
-      console.log('Testing backend connection...');
-      const result = await placementService.testConnection();
-      console.log('Backend test result:', result);
-      showToast(result.success ? "✅ Backend working!" : "❌ Backend failed",
-                result.success ? 'success' : 'error');
-    } catch (error) {
-      console.error('Backend test error:', error);
-      showToast(`❌ Error: ${(error as Error).message}`, 'error');
-    }
-  };
-
   return (
     <div className="min-h-screen relative overflow-hidden bg-black">
       {/* Main content container */}
@@ -156,14 +143,6 @@ export default function Login() {
                   <p className="text-base text-gray-400">
                     Authorized personnel only
                   </p>
-
-                  {/* Debug: Test Backend Button */}
-                  <button
-                    onClick={testBackend}
-                    className="test-backend-button mt-4 px-4 py-2 text-white text-sm rounded transition-colors"
-                  >
-                    Test Backend Connection
-                  </button>
                 </div>
               </div>
             </div>

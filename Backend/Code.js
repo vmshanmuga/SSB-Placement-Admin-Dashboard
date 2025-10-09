@@ -49,7 +49,7 @@ const SHEET_HEADERS = {
     "Student Experience", "Role Experience"
   ],
   STUDENT_DATA: [
-    "Student Email", "Full Name", "Student Email", "Roll No", "Batch", "Role Preferred 1", "Role Preferred 2"
+    "Student Email", "Full Name", "Student Email", "Roll No", "Batch", "Role Preferred 1", "Role Preferred 2", "Previous Exp", "Previous CTC"
   ],
   STUDENT_VIEW: ["Company Name", "Role", "S.Status"],
   ACCESS: ["Email", "Name", "Role"]
@@ -2099,7 +2099,14 @@ function getAnalyticsData(params) {
       const end = endDate ? parseDate(endDate) : null;
 
       allData = allData.filter(record => {
-        const recordDate = parseDate(record['Applied.Timestamp'] || record.appliedDate);
+        // For PPO records, use StartDateTime; for others, use Applied.Timestamp
+        const recordType = (record.Type || record.type || '').toLowerCase();
+        const isPPO = CONFIG.COMPANY_TYPES.PPO.some(t => recordType.includes(t.toLowerCase()));
+
+        const recordDate = isPPO
+          ? parseDate(record['StartDateTime'] || record.startDateTime)
+          : parseDate(record['Applied.Timestamp'] || record.appliedDate);
+
         if (!recordDate) return false;
         if (start && recordDate < start) return false;
         if (end && recordDate > end) return false;
@@ -2238,16 +2245,33 @@ function getAnalyticsData(params) {
 
       const resumeRejects = studentRecords.filter(r => {
         const screening = (r['Screening Status'] || '').toLowerCase();
-        return screening.includes('cv reject') || screening.includes('resume reject');
+        return screening.includes('closed - cv reject') || screening.includes('closed - resume reject');
       }).length;
 
       const interviewRejects = studentRecords.filter(r => {
         const screening = (r['Screening Status'] || '').toLowerCase();
+
+        // Check if student actually had an interview (any round has data)
+        const hadInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+          const roundValue = r[round] || '';
+          return roundValue !== '';
+        });
+
+        // Only count as interview reject if they had an interview AND got rejected
+        if (!hadInterview) return false;
+
+        // Check for rejection in rounds or final status
         const hasRoundReject = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
           const roundValue = (r[round] || '').toLowerCase();
           return roundValue.includes('reject');
         });
-        return screening.includes('closed -') || hasRoundReject;
+
+        return hasRoundReject || screening.includes('closed -');
+      }).length;
+
+      const ongoing = studentRecords.filter(r => {
+        const openClose = (r['Open/Close'] || '').toLowerCase();
+        return openClose === 'open';
       }).length;
 
       const lastApp = studentRecords
@@ -2259,6 +2283,7 @@ function getAnalyticsData(params) {
         name: studentRecords.length > 0 ? studentRecords[0]['Full Name'] : studentInfo['Full Name'] || '',
         email: email,
         totalApps: totalApps,
+        ongoing: ongoing,
         resumeRejects: resumeRejects,
         interviewRejects: interviewRejects,
         lastAppDate: totalApps === 0 ? 'No applications yet' : (lastApp ? Utilities.formatDate(lastApp, CONFIG.TIMEZONE, "dd/MM/yyyy") : 'N/A'),
@@ -2607,6 +2632,17 @@ function getHikeAnalysis(params) {
     const detailsData = getDetailsSheetData();
     let allData = [...companiesData, ...detailsData];
 
+    // Get student data to map Previous CTC
+    const studentData = getStudentDataSheetData();
+    const studentPreviousCTCMap = new Map();
+    studentData.forEach(student => {
+      const email = student['Student Email'];
+      const previousCTC = student['Previous CTC'];
+      if (email && previousCTC) {
+        studentPreviousCTCMap.set(email, previousCTC);
+      }
+    });
+
     // Filter by data type
     allData = filterDataByType(allData, dataType);
 
@@ -2631,7 +2667,9 @@ function getHikeAnalysis(params) {
 
     placedData.forEach(record => {
       const studentEmail = record['Student Email'];
-      const preSSBSalary = parseCTC(record['Initial CTC']); // Assuming this is pre-SSB
+      // Use Previous CTC from Student Data sheet
+      const previousCTCFromSheet = studentPreviousCTCMap.get(studentEmail);
+      const preSSBSalary = parseCTC(previousCTCFromSheet || record['Initial CTC']); // Fallback to Initial CTC if Previous CTC not available
       const postSSBSalary = parseCTC(record['Offered CTC']);
 
       if (preSSBSalary && postSSBSalary && preSSBSalary > 0) {
@@ -2646,7 +2684,8 @@ function getHikeAnalysis(params) {
           hikePercent: hikePercent,
           hikeAbsolute: hikeAbsolute,
           company: record['Company Name'],
-          role: record['Role']
+          role: record['Role'],
+          previousCTC: preSSBSalary  // Include for frontend display
         });
 
         studentHikes.set(studentEmail, hikePercent);
@@ -3332,15 +3371,28 @@ function getUnplacedStudentDetail(params) {
 
     const resumeRejects = studentRecords.filter(r => {
       const screening = (r['Screening Status'] || '').toLowerCase();
-      return screening.includes('cv reject') || screening.includes('resume reject');
+      return screening.includes('closed - cv reject') || screening.includes('closed - resume reject');
     }).length;
 
     const interviewRejects = studentRecords.filter(r => {
       const screening = (r['Screening Status'] || '').toLowerCase();
-      const hasInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round =>
-        r[round] && r[round] !== ''
-      );
-      return hasInterview && (screening.includes('reject') || screening.includes('closed -'));
+
+      // Check if student actually had an interview (any round has data)
+      const hadInterview = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+        const roundValue = r[round] || '';
+        return roundValue !== '';
+      });
+
+      // Only count as interview reject if they had an interview AND got rejected
+      if (!hadInterview) return false;
+
+      // Check for rejection in rounds or final status
+      const hasRoundReject = ['Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Round 6'].some(round => {
+        const roundValue = (r[round] || '').toLowerCase();
+        return roundValue.includes('reject');
+      });
+
+      return hasRoundReject || screening.includes('closed -');
     }).length;
 
     const active = studentRecords.filter(r => {
