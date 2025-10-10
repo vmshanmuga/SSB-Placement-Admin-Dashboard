@@ -15,7 +15,8 @@ export default function Dashboard() {
   const userInfo = auth.getCurrentUser();
 
   // Extract current page from URL
-  const currentPage = location.pathname.split('/')[1] || 'overview';
+  const pathParts = location.pathname.split('/').filter(p => p);
+  const currentPage = pathParts.length >= 2 ? pathParts[1] : 'overview';
 
   const handleLogout = async () => {
     try {
@@ -47,13 +48,14 @@ export default function Dashboard() {
         {/* Page Content */}
         <main className="flex-1 overflow-auto" style={{ backgroundColor: 'var(--background)' }}>
           <Routes>
-            <Route path="/" element={<Navigate to="/overview" replace />} />
-            <Route path="/overview" element={<OverviewPage />} />
-            <Route path="/students" element={<StudentsPage />} />
-            <Route path="/companies" element={<CompaniesPage />} />
-            <Route path="/analytics" element={<AnalyticsPage />} />
-            <Route path="/export" element={<ExportPage />} />
-            <Route path="*" element={<Navigate to="/overview" replace />} />
+            <Route path="/" element={<Navigate to="/overview/overview" replace />} />
+            <Route path="/overview" element={<Navigate to="/overview/overview" replace />} />
+            <Route path="/overview/overview" element={<OverviewPage />} />
+            <Route path="/overview/students" element={<StudentsPage />} />
+            <Route path="/overview/companies" element={<CompaniesPage />} />
+            <Route path="/overview/analytics" element={<AnalyticsPage />} />
+            <Route path="/overview/export" element={<ExportPage />} />
+            <Route path="*" element={<Navigate to="/overview/overview" replace />} />
           </Routes>
         </main>
       </div>

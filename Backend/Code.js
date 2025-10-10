@@ -12,6 +12,7 @@ const CONFIG = {
   DASHBOARD_COMPANIES_SHEET: "Dashboard Companies",
   STUDENT_DATA_SHEET: "Student Data",
   STUDENT_VIEW_SHEET: "Student View",
+  ASSIGNMENT_UPLOAD_SHEET: "SSB Assignment Upload Dashboard",
   ACCESS_SHEET: "Access",
   TIMEZONE: "Asia/Kolkata",
   FIREBASE_PROJECT_ID: "ssb-admin-placement-dashboard",
@@ -52,6 +53,7 @@ const SHEET_HEADERS = {
     "Student Email", "Full Name", "Student Email", "Roll No", "Batch", "Role Preferred 1", "Role Preferred 2", "Previous Exp", "Previous CTC"
   ],
   STUDENT_VIEW: ["Company Name", "Role", "S.Status"],
+  ASSIGNMENT_UPLOAD: ["Company Name", "AssignmentID", "Batch", "Subject", "AssignmentHeader", "SubHeader", "AssignmentDetails", "AssignmentLink", "StartDateTime", "EndDateTime", "Status", "Drive Link", "Fileupload Link", "SheetsLink", "S.Status", "Role"],
   ACCESS: ["Email", "Name", "Role"]
 };
 
@@ -292,6 +294,32 @@ function getStudentViewSheetData() {
     });
   } catch (error) {
     Logger.log(`Student View sheet error: ${error}`);
+    return [];
+  }
+}
+
+function getAssignmentUploadSheetData() {
+  try {
+    const sheet = SpreadsheetApp.openById(CONFIG.SHEET_ID).getSheetByName(CONFIG.ASSIGNMENT_UPLOAD_SHEET);
+    if (!sheet) {
+      Logger.log('Assignment Upload sheet not found');
+      return [];
+    }
+
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0];
+    const rows = data.slice(1);
+
+    return rows.map(row => {
+      const record = {};
+      headers.forEach((header, index) => {
+        record[header] = row[index] || '';
+      });
+      record.source = 'assignment_upload';
+      return record;
+    });
+  } catch (error) {
+    Logger.log(`Assignment Upload sheet error: ${error}`);
     return [];
   }
 }
@@ -832,11 +860,26 @@ function getFilteredData(params) {
 function getCompanyBreakdown(params) {
   try {
     const dataType = params.dataType || 'all';
+    const startDate = params.startDate ? new Date(params.startDate) : null;
+    const endDate = params.endDate ? new Date(params.endDate) : null;
 
     // Step 1: Get Company + Role combinations that have applications (from Dashboard Companies)
     const companiesData = getDashboardCompaniesSheetData();
     const detailsData = getDetailsSheetData();
-    const applicationData = filterDataByType([...companiesData, ...detailsData], dataType);
+    let applicationData = filterDataByType([...companiesData, ...detailsData], dataType);
+
+    // Apply date range filter to applications
+    if (startDate || endDate) {
+      applicationData = applicationData.filter(record => {
+        const recordStartDate = record['StartDateTime'] || record.startDateTime;
+        if (!recordStartDate) return false;
+
+        const recordDate = new Date(recordStartDate);
+        if (startDate && recordDate < startDate) return false;
+        if (endDate && recordDate > endDate) return false;
+        return true;
+      });
+    }
 
     const companyRoleWithApplications = new Set();
     const uniqueCompaniesWithApplications = new Set();
@@ -855,46 +898,85 @@ function getCompanyBreakdown(params) {
       }
     });
 
-    // Step 2: Get ALL Company + Role combinations from Student View (available opportunities)
-    const studentViewData = getStudentViewSheetData();
-    const allCompanyRoleCombinations = new Set();
-    const allUniqueCompanies = new Set();
-    const zeroApplicationCombinations = new Set();
-    const zeroApplicationCompanies = new Set();
+    // Step 2: Get ALL Company + Role combinations from SSB Assignment Upload Dashboard
+    // This sheet has ALL opportunities (whether students applied or not)
+    const assignmentData = getAssignmentUploadSheetData();
+    const companyRoleMetadata = new Map();
 
-    studentViewData.forEach(record => {
+    assignmentData.forEach(record => {
       const companyName = record['Company Name'] || '';
       const roleName = record['Role'] || '';
-      const type = record['Type'] || '';
+      const startDateTime = record['StartDateTime'] || '';
+      const sStatus = record['S.Status'] || '';
 
       if (companyName && companyName.trim() !== '') {
         const trimmedCompany = companyName.trim();
         const trimmedRole = roleName.trim();
         const companyRoleKey = `${trimmedCompany}|${trimmedRole}`;
 
-        // Filter by data type if specified (only if Type field is not empty)
-        let includeOpportunity = true;
-        if (dataType === 'internship' && type !== '') {
-          includeOpportunity = type.toLowerCase().includes('intern');
-        } else if (dataType === 'full-time' && type !== '') {
-          includeOpportunity = type.toLowerCase().includes('full') || type.toLowerCase().includes('ft');
-        }
-        // If Type is empty, include for 'all' data type
-        else if (dataType !== 'all' && type === '') {
-          includeOpportunity = false;
+        // Determine type from role name or default to Full-Time
+        let type = 'Full-Time';
+        if (roleName.toLowerCase().includes('intern')) {
+          type = 'Internship';
         }
 
-        if (includeOpportunity) {
-          allCompanyRoleCombinations.add(companyRoleKey);
-          allUniqueCompanies.add(trimmedCompany);
+        // Filter by data type
+        if (dataType === 'internship' && !roleName.toLowerCase().includes('intern')) {
+          return;
+        } else if (dataType === 'full-time' && roleName.toLowerCase().includes('intern')) {
+          return;
+        }
 
-          // Step 3: Check if this Company + Role combination has 0 applications
-          if (!companyRoleWithApplications.has(companyRoleKey)) {
-            zeroApplicationCombinations.add(companyRoleKey);
-            zeroApplicationCompanies.add(trimmedCompany);
+        // Apply date range filter
+        if (startDate || endDate) {
+          if (startDateTime) {
+            const recordDate = new Date(startDateTime);
+            if (startDate && recordDate < startDate) return;
+            if (endDate && recordDate > endDate) return;
           }
         }
+
+        // Store metadata for each unique company-role combination
+        if (!companyRoleMetadata.has(companyRoleKey)) {
+          companyRoleMetadata.set(companyRoleKey, {
+            company: trimmedCompany,
+            role: trimmedRole,
+            startDateTime: startDateTime,
+            type: type,
+            sStatus: sStatus
+          });
+        }
       }
+    });
+
+    const allCompanyRoleCombinations = new Set();
+    const allUniqueCompanies = new Set();
+    const zeroApplicationCombinations = [];
+    const zeroApplicationCompanies = new Set();
+
+    // Step 3: Check all company+role combinations for zero applications
+    companyRoleMetadata.forEach((metadata, companyRoleKey) => {
+      allCompanyRoleCombinations.add(companyRoleKey);
+      allUniqueCompanies.add(metadata.company);
+
+      // Check if this Company + Role combination has 0 applications
+      if (!companyRoleWithApplications.has(companyRoleKey)) {
+        zeroApplicationCombinations.push({
+          company: metadata.company,
+          role: metadata.role,
+          startDateTime: metadata.startDateTime,
+          type: metadata.type,
+          sStatus: metadata.sStatus
+        });
+        zeroApplicationCompanies.add(metadata.company);
+      }
+    });
+
+    // Sort zero application opportunities by StartDateTime (most recent first)
+    const sortedZeroAppOpportunities = zeroApplicationCombinations.sort((a, b) => {
+      const dateA = new Date(a.startDateTime);
+      const dateB = new Date(b.startDateTime);
+      return dateB - dateA; // Most recent first
     });
 
     return {
@@ -905,9 +987,9 @@ function getCompanyBreakdown(params) {
         companiesWithApplications: uniqueCompaniesWithApplications.size,
         opportunitiesWithApplications: companyRoleWithApplications.size,
         companiesWithZeroApplications: zeroApplicationCompanies.size,
-        opportunitiesWithZeroApplications: zeroApplicationCombinations.size,
+        opportunitiesWithZeroApplications: zeroApplicationCombinations.length,
         zeroApplicationCompanies: Array.from(zeroApplicationCompanies).sort(),
-        sampleZeroApplicationOpportunities: Array.from(zeroApplicationCombinations).sort(),
+        zeroApplicationOpportunities: sortedZeroAppOpportunities,
         dataType: dataType
       }
     };

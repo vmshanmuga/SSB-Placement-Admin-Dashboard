@@ -96,7 +96,7 @@ export default function Sidebar({ currentPage, collapsed = false, onToggleCollap
             return (
               <NavLink
                 key={item.id}
-                to={`/${item.id}`}
+                to={`/overview/${item.id}`}
                 className={`w-full flex items-center rounded-lg transition-all duration-200 group relative ${
                   collapsed ? 'justify-center px-3 py-3' : 'px-3 py-2.5'
                 }`}

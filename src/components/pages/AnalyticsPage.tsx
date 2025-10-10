@@ -64,6 +64,7 @@ interface UnplacedStudent {
   name: string;
   email: string;
   totalApps: number;
+  ongoing: number;
   resumeRejects: number;
   interviewRejects: number;
   lastAppDate: string;
@@ -103,6 +104,23 @@ interface MonthlyMetrics {
   ongoingInterviews: number;
   completionRate: string;
   postInterviewSuccessRate: string;
+}
+
+interface CompanyBreakdownData {
+  totalCompanies: number;
+  totalOpportunities: number;
+  companiesWithApplications: number;
+  opportunitiesWithApplications: number;
+  companiesWithZeroApplications: number;
+  opportunitiesWithZeroApplications: number;
+  zeroApplicationCompanies: string[];
+  zeroApplicationOpportunities: {
+    company: string;
+    role: string;
+    startDateTime: string;
+    type: string;
+  }[];
+  dataType: string;
 }
 
 interface TopCompanies {
@@ -216,6 +234,14 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
     'ppo': null
   });
 
+  // Overall statistics (unfiltered by date) - for "Overall" section
+  const [overallAnalytics, setOverallAnalytics] = useState<Record<DataType, { placedCount: number; unplacedCount: number; unplacedStudents: UnplacedStudent[] } | null>>({
+    'all': null,
+    'internship': null,
+    'full-time': null,
+    'ppo': null
+  });
+
   // Additional analytics data
   const [hikeData, setHikeData] = useState<HikeData | null>(null);
   const [monthlyMetrics, setMonthlyMetrics] = useState<MonthlyMetrics | null>(null);
@@ -223,6 +249,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   const [timelineData, setTimelineData] = useState<TimelineData | null>(null);
   const [rolePreference, setRolePreference] = useState<RolePreference | null>(null);
   const [studentDistribution, setStudentDistribution] = useState<StudentDistribution | null>(null);
+  const [companyBreakdown, setCompanyBreakdown] = useState<CompanyBreakdownData | null>(null);
 
   // Collapsible sections state
   const [sectionsCollapsed, setSectionsCollapsed] = useState({
@@ -243,12 +270,29 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   const [hikeAnalysisModalOpen, setHikeAnalysisModalOpen] = useState(false);
   const [interviewConversionModalOpen, setInterviewConversionModalOpen] = useState(false);
   const [unplacedStudentModalOpen, setUnplacedStudentModalOpen] = useState(false);
+  const [selectedUnplacedStudent, setSelectedUnplacedStudent] = useState<string>('');
+
+  // New modal states for stat cards
+  const [totalStudentsModalOpen, setTotalStudentsModalOpen] = useState(false);
+  const [totalApplicationsModalOpen, setTotalApplicationsModalOpen] = useState(false);
+  const [uniqueApplicantsModalOpen, setUniqueApplicantsModalOpen] = useState(false);
+  const [companiesModalOpen, setCompaniesModalOpen] = useState(false);
+  const [interviewsScheduledModalOpen, setInterviewsScheduledModalOpen] = useState(false);
+  const [interviewsCompletedModalOpen, setInterviewsCompletedModalOpen] = useState(false);
+  const [zeroApplicationCompaniesModalOpen, setZeroApplicationCompaniesModalOpen] = useState(false);
+  const [postInterviewRejectsModalOpen, setPostInterviewRejectsModalOpen] = useState(false);
+  const [ongoingInterviewsModalOpen, setOngoingInterviewsModalOpen] = useState(false);
 
   // Filters
   const [companyFilter, setCompanyFilter] = useState('');
   const [studentFilter, setStudentFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+
+  // Temporary date states (for input fields before Apply is clicked)
+  const [tempStartDate, setTempStartDate] = useState('');
+  const [tempEndDate, setTempEndDate] = useState('');
+  const [isApplying, setIsApplying] = useState(false);
 
   // Sorting states
   const [placedSort, setPlacedSort] = useState<{field: string; direction: 'asc' | 'desc'}>({
@@ -263,18 +307,23 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   // Current data based on selected tab
   const analyticsData = cachedAnalytics[dataType];
   const demandSupplyData = cachedDemandSupply[dataType];
+  const overallData = overallAnalytics[dataType];
 
-  // Get unique companies and students from analytics data
+  // Get unique company+role combinations from analytics data
   const uniqueCompanies = useMemo(() => {
     if (!analyticsData) return [];
-    const companies = new Set<string>();
+    const companyRoles = new Set<string>();
 
-    // Get companies from placed students
+    // Get company+role combinations from placed students
     analyticsData.placedStudents.forEach(s => {
-      if (s.company) companies.add(s.company);
+      if (s.company && s.role) {
+        companyRoles.add(`${s.company} - ${s.role}`);
+      } else if (s.company) {
+        companyRoles.add(s.company);
+      }
     });
 
-    return Array.from(companies).sort();
+    return Array.from(companyRoles).sort();
   }, [analyticsData]);
 
   const uniqueStudents = useMemo(() => {
@@ -353,6 +402,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   // Load data for a specific data type
   const loadDataForType = async (type: DataType) => {
     try {
+      // Build analytics params with date filters
       const params = new URLSearchParams({
         action: 'getAnalyticsData',
         dataType: type
@@ -371,14 +421,25 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
       if (startDate) demandSupplyParams.append('startDate', startDate);
       if (endDate) demandSupplyParams.append('endDate', endDate);
 
-      const [analyticsResponse, demandSupplyResponse] = await Promise.all([
+      // Build overall analytics params (NO date filters) for "Overall" section
+      const overallParams = new URLSearchParams({
+        action: 'getAnalyticsData',
+        dataType: type
+      });
+      if (companyFilter) overallParams.append('companyFilter', companyFilter);
+      if (studentFilter) overallParams.append('studentFilter', studentFilter);
+      // NO date filters for overall stats
+
+      const [analyticsResponse, demandSupplyResponse, overallResponse] = await Promise.all([
         fetch(`${API_BASE_URL}?${params.toString()}`),
-        fetch(`${API_BASE_URL}?${demandSupplyParams.toString()}`)
+        fetch(`${API_BASE_URL}?${demandSupplyParams.toString()}`),
+        fetch(`${API_BASE_URL}?${overallParams.toString()}`)
       ]);
 
-      const [analyticsResult, demandSupplyResult] = await Promise.all([
+      const [analyticsResult, demandSupplyResult, overallResult] = await Promise.all([
         analyticsResponse.json(),
-        demandSupplyResponse.json()
+        demandSupplyResponse.json(),
+        overallResponse.json()
       ]);
 
       if (analyticsResult.success) {
@@ -395,7 +456,19 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
         }));
       }
 
-      return { success: analyticsResult.success && demandSupplyResult.success };
+      if (overallResult.success) {
+        // Store overall counts and unplaced students (unfiltered)
+        setOverallAnalytics(prev => ({
+          ...prev,
+          [type]: {
+            placedCount: overallResult.data.placedStudents?.length || 0,
+            unplacedCount: overallResult.data.unplacedStudents?.length || 0,
+            unplacedStudents: overallResult.data.unplacedStudents || []
+          }
+        }));
+      }
+
+      return { success: analyticsResult.success && demandSupplyResult.success && overallResult.success };
     } catch (err) {
       console.error(`Error loading data for ${type}:`, err);
       return { success: false, error: err };
@@ -490,6 +563,29 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
     }
   };
 
+  // Load company breakdown data for current dataType
+  const loadCompanyBreakdown = async () => {
+    try {
+      const params = new URLSearchParams({
+        action: 'getCompanyBreakdown',
+        dataType: dataType
+      });
+
+      // Add date range filters
+      if (startDate) params.append('startDate', startDate);
+      if (endDate) params.append('endDate', endDate);
+
+      const response = await fetch(`${API_BASE_URL}?${params.toString()}`);
+      const result = await response.json();
+
+      if (result.success) {
+        setCompanyBreakdown(result.data);
+      }
+    } catch (err) {
+      console.error('Error loading company breakdown:', err);
+    }
+  };
+
   // Load data for current filters (applies filters to current tab only)
   const loadFilteredData = async () => {
     try {
@@ -537,6 +633,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
   // Fetch companies data for both Student and Company Level views (needed for funnel details)
   useEffect(() => {
     fetchCompaniesData();
+    loadCompanyBreakdown();
   }, [viewLevel, dataType, startDate, endDate]);
 
   const fetchCompaniesData = async () => {
@@ -582,26 +679,56 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
     return `₹${numValue.toLocaleString()}`;
   };
 
-  // Calculate funnel conversion rates
-  const funnelConversions = useMemo(() => {
-    if (!analyticsData) return null;
+  // Calculate date-filtered funnel from allCompaniesData (respects date filters)
+  const dateFilteredFunnel = useMemo(() => {
+    if (!allCompaniesData || allCompaniesData.length === 0) {
+      // Fallback to static analyticsData.funnel if no companies data loaded yet
+      return analyticsData?.funnel || { applications: 0, shortlisted: 0, interviewed: 0, offered: 0, accepted: 0 };
+    }
 
-    const { funnel } = analyticsData;
+    const applications = allCompaniesData.length;
+    const shortlisted = allCompaniesData.filter(r => {
+      const screening = (r.screeningStatus || r['Screening Status'] || '').toLowerCase();
+      const round1 = r.round1 || r['Round 1'] || '';
+      return screening.includes('shortlist') || round1 !== '';
+    }).length;
+    const interviewed = allCompaniesData.filter(r => {
+      return (r.round1 || r['Round 1']) || (r.round2 || r['Round 2']) ||
+             (r.round3 || r['Round 3']) || (r.round4 || r['Round 4']) ||
+             (r.round5 || r['Round 5']) || (r.round6 || r['Round 6']);
+    }).length;
+    const offered = allCompaniesData.filter(r => {
+      const offeredField = (r.offered || r['Offered?'] || '').toLowerCase();
+      return offeredField === 'yes';
+    }).length;
+    const accepted = allCompaniesData.filter(r => {
+      const offeredField = (r.offered || r['Offered?'] || '').toLowerCase();
+      const acceptedField = (r.acceptedStatus || r['Accepted Status'] || '').toLowerCase();
+      return offeredField === 'yes' && acceptedField === 'yes';
+    }).length;
+
+    return { applications, shortlisted, interviewed, offered, accepted };
+  }, [allCompaniesData, analyticsData]);
+
+  // Calculate funnel conversion rates from date-filtered data
+  const funnelConversions = useMemo(() => {
+    if (!dateFilteredFunnel) return null;
+
     return {
-      appToShortlist: funnel.applications > 0
-        ? ((funnel.shortlisted / funnel.applications) * 100).toFixed(1)
+      appToShortlist: dateFilteredFunnel.applications > 0
+        ? ((dateFilteredFunnel.shortlisted / dateFilteredFunnel.applications) * 100).toFixed(1)
         : '0',
-      shortlistToInterview: funnel.shortlisted > 0
-        ? ((funnel.interviewed / funnel.shortlisted) * 100).toFixed(1)
+      shortlistToInterview: dateFilteredFunnel.shortlisted > 0
+        ? ((dateFilteredFunnel.interviewed / dateFilteredFunnel.shortlisted) * 100).toFixed(1)
         : '0',
-      interviewToOffer: funnel.interviewed > 0
-        ? ((funnel.offered / funnel.interviewed) * 100).toFixed(1)
+      interviewToOffer: dateFilteredFunnel.interviewed > 0
+        ? ((dateFilteredFunnel.offered / dateFilteredFunnel.interviewed) * 100).toFixed(1)
         : '0',
-      offerToAccept: funnel.offered > 0
-        ? ((funnel.accepted / funnel.offered) * 100).toFixed(1)
+      offerToAccept: dateFilteredFunnel.offered > 0
+        ? ((dateFilteredFunnel.accepted / dateFilteredFunnel.offered) * 100).toFixed(1)
         : '0'
     };
-  }, [analyticsData]);
+  }, [dateFilteredFunnel]);
 
   // Sort placed students
   const sortedPlacedStudents = useMemo(() => {
@@ -639,7 +766,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
 
   // Sort unplaced students
   const sortedUnplacedStudents = useMemo(() => {
-    if (!analyticsData) return [];
+    if (!analyticsData?.unplacedStudents) return [];
 
     return [...analyticsData.unplacedStudents].sort((a, b) => {
       let aVal, bVal;
@@ -652,6 +779,10 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
         case 'totalApps':
           aVal = a.totalApps;
           bVal = b.totalApps;
+          break;
+        case 'ongoing':
+          aVal = a.ongoing || 0;
+          bVal = b.ongoing || 0;
           break;
         case 'resumeRejects':
           aVal = a.resumeRejects;
@@ -669,7 +800,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
       if (aVal > bVal) return unplacedSort.direction === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [analyticsData, unplacedSort]);
+  }, [overallData, unplacedSort]);
 
   // Export to CSV
   const exportToCSV = (data: any[], filename: string) => {
@@ -919,8 +1050,8 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             </label>
             <input
               type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              value={tempStartDate}
+              onChange={(e) => setTempStartDate(e.target.value)}
               className="w-full px-3 py-2 rounded-lg"
               style={{
                 backgroundColor: 'var(--background)',
@@ -936,8 +1067,8 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             </label>
             <input
               type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              value={tempEndDate}
+              onChange={(e) => setTempEndDate(e.target.value)}
               className="w-full px-3 py-2 rounded-lg"
               style={{
                 backgroundColor: 'var(--background)',
@@ -950,19 +1081,33 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
 
         <div className="flex gap-2 mt-4">
           <button
-            onClick={loadFilteredData}
-            className="px-4 py-2 rounded-lg"
-            style={{ backgroundColor: 'var(--primary)', color: 'white' }}
+            onClick={() => {
+              setIsApplying(true);
+              // Apply temporary dates to actual dates (this will trigger data refresh)
+              setStartDate(tempStartDate);
+              setEndDate(tempEndDate);
+              // Reset applying state after brief delay to show feedback
+              setTimeout(() => setIsApplying(false), 1000);
+            }}
+            disabled={isApplying}
+            className="px-4 py-2 rounded-lg transition-all"
+            style={{
+              backgroundColor: isApplying ? 'var(--success)' : 'var(--primary)',
+              color: 'white',
+              opacity: isApplying ? 0.8 : 1
+            }}
           >
-            Apply Filters
+            {isApplying ? '✓ Applied!' : 'Apply Filters'}
           </button>
-          {(companyFilter || studentFilter || startDate || endDate) && (
+          {(companyFilter || studentFilter || startDate || endDate || tempStartDate || tempEndDate) && (
             <button
               onClick={() => {
                 setCompanyFilter('');
                 setStudentFilter('');
                 setStartDate('');
                 setEndDate('');
+                setTempStartDate('');
+                setTempEndDate('');
                 setTimeout(loadAllData, 100);
               }}
               className="px-4 py-2 rounded-lg"
@@ -1109,9 +1254,16 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             <>
               {(() => {
                 // Filter data for selected company
-                const companyRecords = allCompaniesData.filter((record: any) =>
-                  (record['Company Name'] || record.company) === selectedCompany
-                );
+                const companyRecords = allCompaniesData
+                  .filter((record: any) =>
+                    (record['Company Name'] || record.company) === selectedCompany
+                  )
+                  .sort((a: any, b: any) => {
+                    // Sort by Applied Date (ascending - start of month to end)
+                    const dateA = a['Applied Date'] || a.appliedDate || '';
+                    const dateB = b['Applied Date'] || b.appliedDate || '';
+                    return dateA.localeCompare(dateB);
+                  });
 
                 // Calculate stats
                 const totalApplications = companyRecords.length;
@@ -1259,7 +1411,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
         <>
           {/* Metric Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 mb-6">
-            <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+            <div
+              className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+              style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+              onClick={() => setTotalStudentsModalOpen(true)}
+            >
               <div className="flex items-center justify-between mb-2">
                 <Users className="w-5 h-5" style={{ color: 'var(--primary)' }} />
               </div>
@@ -1325,7 +1481,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               </div>
             </div>
 
-            <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+            <div
+              className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+              style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+              onClick={() => setTotalApplicationsModalOpen(true)}
+            >
               <div className="flex items-center justify-between mb-2">
                 <FileText className="w-5 h-5" style={{ color: 'var(--info)' }} />
               </div>
@@ -1337,7 +1497,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               </div>
             </div>
 
-            <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+            <div
+              className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+              style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+              onClick={() => setUniqueApplicantsModalOpen(true)}
+            >
               <div className="flex items-center justify-between mb-2">
                 <UserCheck className="w-5 h-5" style={{ color: 'var(--primary)' }} />
               </div>
@@ -1349,7 +1513,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               </div>
             </div>
 
-            <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+            <div
+              className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+              style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+              onClick={() => setCompaniesModalOpen(true)}
+            >
               <div className="flex items-center justify-between mb-2">
                 <BarChart3 className="w-5 h-5" style={{ color: 'var(--success)' }} />
               </div>
@@ -1364,34 +1532,46 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             {/* Monthly Metrics Cards */}
             {monthlyMetrics && (
               <>
-                <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div
+                  className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+                  style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+                  onClick={() => setInterviewsScheduledModalOpen(true)}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <Calendar className="w-5 h-5" style={{ color: 'var(--warning)' }} />
                   </div>
                   <div className="text-2xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                    {monthlyMetrics.interviewsScheduled}
+                    {dateFilteredFunnel.interviewed}
                   </div>
                   <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
                     Interviews Scheduled
                   </div>
                 </div>
 
-                <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div
+                  className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+                  style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+                  onClick={() => setZeroApplicationCompaniesModalOpen(true)}
+                >
                   <div className="flex items-center justify-between mb-2">
-                    <CheckCircle className="w-5 h-5" style={{ color: 'var(--success)' }} />
+                    <AlertCircle className="w-5 h-5" style={{ color: 'var(--warning)' }} />
                   </div>
                   <div className="text-2xl font-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-                    {monthlyMetrics.interviewsCompleted}
+                    {companyBreakdown?.companiesWithZeroApplications || 0}
                   </div>
                   <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                    Interviews Completed
+                    Zero-Application Companies
                   </div>
                   <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-                    {monthlyMetrics.completionRate}% completion rate
+                    {companyBreakdown?.opportunitiesWithZeroApplications || 0} opportunities
                   </div>
                 </div>
 
-                <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div
+                  className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+                  style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+                  onClick={() => setPostInterviewRejectsModalOpen(true)}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <XCircle className="w-5 h-5" style={{ color: 'var(--error)' }} />
                   </div>
@@ -1403,7 +1583,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                   </div>
                 </div>
 
-                <div className="p-4 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div
+                  className="p-4 rounded-lg cursor-pointer hover:shadow-lg transition-all"
+                  style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}
+                  onClick={() => setOngoingInterviewsModalOpen(true)}
+                >
                   <div className="flex items-center justify-between mb-2">
                     <Clock className="w-5 h-5" style={{ color: 'var(--info)' }} />
                   </div>
@@ -1437,11 +1621,11 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
                 <div className="flex flex-col items-center space-y-4">
               {[
-                { label: 'Applications', value: analyticsData.funnel.applications, percentage: '100%', icon: FileText, stageKey: 'applications' },
-                { label: 'Shortlisted', value: analyticsData.funnel.shortlisted, percentage: funnelConversions?.appToShortlist + '%', icon: CheckCircle, stageKey: 'resumesShortlisted' },
-                { label: 'Interviewed', value: analyticsData.funnel.interviewed, percentage: funnelConversions?.shortlistToInterview + '%', icon: Users, stageKey: 'interviewsScheduled' },
-                { label: 'Offers Made', value: analyticsData.funnel.offered, percentage: funnelConversions?.interviewToOffer + '%', icon: Award, stageKey: 'offersMade' },
-                { label: 'Accepted', value: analyticsData.funnel.accepted, percentage: funnelConversions?.offerToAccept + '%', icon: TrendingUp, stageKey: 'offersAccepted' }
+                { label: 'Applications', value: dateFilteredFunnel.applications, percentage: '100%', icon: FileText, stageKey: 'applications' },
+                { label: 'Shortlisted', value: dateFilteredFunnel.shortlisted, percentage: funnelConversions?.appToShortlist + '%', icon: CheckCircle, stageKey: 'resumesShortlisted' },
+                { label: 'Interviewed', value: dateFilteredFunnel.interviewed, percentage: funnelConversions?.shortlistToInterview + '%', icon: Users, stageKey: 'interviewsScheduled' },
+                { label: 'Offers Made', value: dateFilteredFunnel.offered, percentage: funnelConversions?.interviewToOffer + '%', icon: Award, stageKey: 'offersMade' },
+                { label: 'Accepted', value: dateFilteredFunnel.accepted, percentage: funnelConversions?.offerToAccept + '%', icon: TrendingUp, stageKey: 'offersAccepted' }
               ].map((stage, index) => (
                 <div key={stage.label} className="w-full max-w-2xl">
                   <div
@@ -1519,15 +1703,50 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             </div>
 
             {!sectionsCollapsed.placement && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <>
+                {/* Overall Statistics (when date filters are applied) */}
+                {(startDate || endDate) && overallData && (
+                  <div className="mb-6 p-4 rounded-lg" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--primary)' }}>
+                    <div className="flex items-center gap-3 mb-3">
+                      <Trophy className="w-5 h-5" style={{ color: 'var(--primary)' }} />
+                      <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
+                        📊 Overall Statistics (All Time)
+                      </h3>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="flex items-center justify-between p-3 rounded-lg" style={{ backgroundColor: 'var(--background)' }}>
+                        <div>
+                          <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Total Offered/Placed</p>
+                          <p className="text-2xl font-bold" style={{ color: 'var(--success)' }}>
+                            {overallData.placedCount}
+                          </p>
+                        </div>
+                        <CheckCircle className="w-8 h-8" style={{ color: 'var(--success)' }} />
+                      </div>
+                      <div className="flex items-center justify-between p-3 rounded-lg" style={{ backgroundColor: 'var(--background)' }}>
+                        <div>
+                          <p className="text-sm mb-1" style={{ color: 'var(--text-secondary)' }}>Total Unplaced</p>
+                          <p className="text-2xl font-bold" style={{ color: 'var(--warning)' }}>
+                            {overallData.unplacedCount}
+                          </p>
+                        </div>
+                        <AlertCircle className="w-8 h-8" style={{ color: 'var(--warning)' }} />
+                      </div>
+                    </div>
+                    <p className="text-xs mt-3 text-center" style={{ color: 'var(--text-secondary)' }}>
+                      These counts represent all-time data regardless of date filters
+                    </p>
+                  </div>
+                )}
+
                 {/* Offered/Placed Students */}
-                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div className="p-6 rounded-lg mb-6" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
                   <div className="flex justify-between items-center mb-4">
                     <h3 className="text-lg font-bold" style={{ color: 'var(--text-primary)' }}>
-                      ✅ Offered/Placed Students ({analyticsData.placedStudents.length})
+                      ✅ Offered/Placed Students ({sortedPlacedStudents.length})
                     </h3>
                 <button
-                  onClick={() => exportToCSV(analyticsData.placedStudents, 'placed-students')}
+                  onClick={() => exportToCSV(sortedPlacedStudents, 'placed-students')}
                   className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
                   style={{ backgroundColor: 'var(--primary)', color: 'white' }}
                 >
@@ -1565,12 +1784,18 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                         </div>
                       </th>
                       <th
+                        className="px-2 py-3 text-left text-sm font-medium"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Previous CTC
+                      </th>
+                      <th
                         className="px-2 py-3 text-left text-sm font-medium cursor-pointer"
                         style={{ color: 'var(--text-secondary)' }}
                         onClick={() => togglePlacedSort('ctc')}
                       >
                         <div className="flex items-center gap-1">
-                          CTC
+                          Offered CTC
                           {placedSort.field === 'ctc' && (
                             placedSort.direction === 'asc' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
                           )}
@@ -1627,6 +1852,13 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                           <td className="px-2 py-3 text-sm" style={{ color: 'var(--text-primary)' }}>
                             {student.company}
                           </td>
+                          <td className="px-2 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {studentHike && studentHike.previousCTC ? (
+                              formatCTC(studentHike.previousCTC)
+                            ) : (
+                              <span style={{ color: 'var(--text-secondary)' }}>N/A</span>
+                            )}
+                          </td>
                           <td className="px-2 py-3 text-sm" style={{ color: 'var(--success)' }}>
                             <strong>{formatCTC(student.ctc)}</strong>
                           </td>
@@ -1674,10 +1906,10 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                   style={{ color: 'var(--text-primary)' }}
                   onClick={() => setUnplacedStudentModalOpen(true)}
                 >
-                  ⏳ Unplaced Students ({analyticsData.unplacedStudents.length})
+                  ⏳ Unplaced Students ({overallData?.unplacedCount || ((analyticsData?.totalStudents || 0) - sortedPlacedStudents.length)})
                 </h2>
                 <button
-                  onClick={() => exportToCSV(analyticsData.unplacedStudents, 'unplaced-students')}
+                  onClick={() => exportToCSV(analyticsData?.unplacedStudents || [], 'unplaced-students')}
                   className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm"
                   style={{ backgroundColor: 'var(--primary)', color: 'white' }}
                 >
@@ -1710,6 +1942,18 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                         <div className="flex items-center gap-1">
                           Apps
                           {unplacedSort.field === 'totalApps' && (
+                            unplacedSort.direction === 'asc' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
+                          )}
+                        </div>
+                      </th>
+                      <th
+                        className="px-2 py-3 text-left text-sm font-medium cursor-pointer"
+                        style={{ color: 'var(--text-secondary)' }}
+                        onClick={() => toggleUnplacedSort('ongoing')}
+                      >
+                        <div className="flex items-center gap-1">
+                          Ongoing
+                          {unplacedSort.field === 'ongoing' && (
                             unplacedSort.direction === 'asc' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />
                           )}
                         </div>
@@ -1750,14 +1994,17 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                         <td className="px-2 py-3 text-sm" style={{ color: 'var(--text-primary)' }}>
                           {student.name}
                         </td>
-                        <td className="px-2 py-3 text-sm text-center" style={{ color: 'var(--text-primary)' }}>
-                          {student.totalApps}
+                        <td className="px-2 py-3 text-sm text-center" style={{ color: student.totalApps === 0 ? 'var(--text-secondary)' : 'var(--text-primary)' }}>
+                          {student.totalApps === 0 ? 'No applications' : student.totalApps}
+                        </td>
+                        <td className="px-2 py-3 text-sm text-center" style={{ color: 'var(--info)' }}>
+                          {student.totalApps === 0 ? '-' : (student.ongoing || 0)}
                         </td>
                         <td className="px-2 py-3 text-sm text-center" style={{ color: 'var(--warning)' }}>
-                          {student.resumeRejects}
+                          {student.totalApps === 0 ? '-' : student.resumeRejects}
                         </td>
                         <td className="px-2 py-3 text-sm text-center" style={{ color: 'var(--error)' }}>
-                          {student.interviewRejects}
+                          {student.totalApps === 0 ? '-' : student.interviewRejects}
                         </td>
                       </tr>
                     ))}
@@ -1768,9 +2015,9 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                     Showing 10 of {sortedUnplacedStudents.length} students
                   </div>
                 )}
-                  </div>
-                </div>
               </div>
+            </div>
+              </>
             )}
           </div>
 
@@ -1789,275 +2036,16 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               </button>
             </div>
 
-            {!sectionsCollapsed.demand && demandSupplyData && (
-              <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Student Preferences */}
-                <div>
-                  <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--text-secondary)' }}>
-                    Student Preferences
-                  </h3>
-                  <div className="space-y-3">
-                    {demandSupplyData.comparison.slice(0, 8).map((item, index) => (
-                      <div key={index}>
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
-                            {item.role}
-                          </span>
-                          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                            {item.demandPercentage}% ({item.demandCount})
-                          </span>
-                        </div>
-                        <div
-                          className="h-6 rounded-full"
-                          style={{ backgroundColor: 'var(--background)' }}
-                        >
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${item.demandPercentage}%`,
-                              backgroundColor: 'var(--primary)'
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Opportunities Available */}
-                <div>
-                  <h3 className="text-lg font-semibold mb-4" style={{ color: 'var(--text-secondary)' }}>
-                    Opportunities Available
-                  </h3>
-                  <div className="space-y-3">
-                    {demandSupplyData.comparison.slice(0, 8).map((item, index) => (
-                      <div key={index}>
-                        <div className="flex justify-between items-center mb-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
-                              {item.role}
-                            </span>
-                            {item.matchStatus === 'balanced' && (
-                              <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--success)', color: 'white' }}>
-                                🟢 Balanced
-                              </span>
-                            )}
-                            {item.matchStatus === 'high-demand' && (
-                              <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--error)', color: 'white' }}>
-                                🔴 Low Supply
-                              </span>
-                            )}
-                            {item.matchStatus === 'surplus' && (
-                              <span className="text-xs px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--info)', color: 'white' }}>
-                                🟡 Surplus
-                              </span>
-                            )}
-                          </div>
-                          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                            {item.supplyPercentage}% ({item.supplyCount})
-                          </span>
-                        </div>
-                        <div
-                          className="h-6 rounded-full"
-                          style={{ backgroundColor: 'var(--background)' }}
-                        >
-                          <div
-                            className="h-full rounded-full transition-all"
-                            style={{
-                              width: `${item.supplyPercentage}%`,
-                              backgroundColor: item.matchStatus === 'balanced' ? 'var(--success)' :
-                                             item.matchStatus === 'high-demand' ? 'var(--error)' :
-                                             'var(--info)'
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            {!sectionsCollapsed.demand && (
+              <div className="p-12 rounded-lg text-center" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
+                <div className="text-5xl mb-4">🔒</div>
+                <h3 className="text-2xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>
+                  Coming Soon
+                </h3>
+                <p className="text-lg" style={{ color: 'var(--text-secondary)' }}>
+                  Available from <strong style={{ color: 'var(--primary)' }}>October 14th, 2024</strong>
+                </p>
               </div>
-              </div>
-            )}
-          </div>
-
-          {/* Additional Insights */}
-          <div className="mb-6">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
-                💡 Additional Insights & Analytics
-              </h2>
-              <button
-                onClick={() => setSectionsCollapsed({...sectionsCollapsed, insights: !sectionsCollapsed.insights})}
-                className="p-2 hover:bg-opacity-20 hover:bg-gray-500 rounded-lg transition-colors"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                {sectionsCollapsed.insights ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
-              </button>
-            </div>
-
-            {!sectionsCollapsed.insights && (
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Top Performing Companies */}
-              {topCompanies && (
-                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                    <Trophy className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-                    Top Performing Companies
-                  </h3>
-
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
-                        Best Offer Acceptance Rate
-                      </h4>
-                      {topCompanies.topByAcceptance.slice(0, 3).map((comp, idx) => (
-                        <div key={idx} className="flex justify-between items-center py-1">
-                          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
-                            {idx + 1}. {comp.company}
-                          </span>
-                          <span className="text-sm font-semibold" style={{ color: 'var(--success)' }}>
-                            {comp.offerAcceptanceRate}%
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-
-                    <div>
-                      <h4 className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>
-                        Highest Average CTC
-                      </h4>
-                      {topCompanies.topByCTC.slice(0, 3).map((comp, idx) => (
-                        <div key={idx} className="flex justify-between items-center py-1">
-                          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
-                            {idx + 1}. {comp.company}
-                          </span>
-                          <span className="text-sm font-semibold" style={{ color: 'var(--primary)' }}>
-                            {formatCTC(comp.avgCTC)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Student Performance Distribution */}
-              {studentDistribution && (
-                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                    <BarChart3 className="w-5 h-5" style={{ color: 'var(--info)' }} />
-                    Student Performance Distribution
-                  </h3>
-
-                  <div className="space-y-3">
-                    {studentDistribution.distribution.map((dist, idx) => (
-                      <div key={idx}>
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="text-sm" style={{ color: 'var(--text-primary)' }}>
-                            {dist.range} applications
-                          </span>
-                          <span className="text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                            {dist.successRate}% ({dist.successfulCount}/{dist.studentCount})
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full" style={{ backgroundColor: 'var(--background)' }}>
-                          <div
-                            className="h-full rounded-full"
-                            style={{
-                              width: `${dist.successRate}%`,
-                              backgroundColor: parseFloat(dist.successRate) > 50 ? 'var(--success)' : 'var(--warning)'
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Timeline Analysis */}
-              {timelineData && (
-                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                    <Clock className="w-5 h-5" style={{ color: 'var(--warning)' }} />
-                    Timeline Analysis
-                  </h3>
-
-                  <div className="space-y-4">
-                    <div>
-                      <div className="text-3xl font-bold" style={{ color: 'var(--text-primary)' }}>
-                        {timelineData.avgDaysToOffer} days
-                      </div>
-                      <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                        Average time to offer
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <div className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-                          Fastest
-                        </div>
-                        <div className="text-lg font-bold" style={{ color: 'var(--success)' }}>
-                          {timelineData.fastestDays} days
-                        </div>
-                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {timelineData.fastestCompany}
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-                          Slowest
-                        </div>
-                        <div className="text-lg font-bold" style={{ color: 'var(--error)' }}>
-                          {timelineData.slowestDays} days
-                        </div>
-                        <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                          {timelineData.slowestCompany}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Role Preference Accuracy */}
-              {rolePreference && (
-                <div className="p-6 rounded-lg" style={{ backgroundColor: 'var(--card-bg)', border: '1px solid var(--border)' }}>
-                  <h3 className="text-lg font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
-                    <Target className="w-5 h-5" style={{ color: 'var(--primary)' }} />
-                    Role Preference Accuracy
-                  </h3>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between p-3 rounded" style={{ backgroundColor: 'var(--background)' }}>
-                      <span style={{ color: 'var(--text-primary)' }}>Got 1st Preference</span>
-                      <span className="font-bold" style={{ color: 'var(--success)' }}>
-                        {rolePreference.gotPref1Percent}% ({rolePreference.gotPref1})
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded" style={{ backgroundColor: 'var(--background)' }}>
-                      <span style={{ color: 'var(--text-primary)' }}>Got 2nd Preference</span>
-                      <span className="font-bold" style={{ color: 'var(--info)' }}>
-                        {rolePreference.gotPref2Percent}% ({rolePreference.gotPref2})
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between p-3 rounded" style={{ backgroundColor: 'var(--background)' }}>
-                      <span style={{ color: 'var(--text-primary)' }}>Got Neither</span>
-                      <span className="font-bold" style={{ color: 'var(--warning)' }}>
-                        {rolePreference.gotNeitherPercent}% ({rolePreference.gotNeither})
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
             )}
           </div>
         </>
@@ -2327,7 +2315,12 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               </div>
 
               {selectedFunnelStage && (() => {
-                const stageData = getFunnelStageData(selectedFunnelStage);
+                const stageData = getFunnelStageData(selectedFunnelStage).sort((a: any, b: any) => {
+                  // Sort by Applied Date (ascending - start of month to end)
+                  const dateA = a['Applied Date'] || a.appliedDate || '';
+                  const dateB = b['Applied Date'] || b.appliedDate || '';
+                  return dateA.localeCompare(dateB);
+                });
 
                 return (
                   <>
@@ -2344,13 +2337,13 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                         <div className="text-3xl font-bold" style={{ color: 'var(--success)' }}>
                           {selectedFunnelStage === 'applications' && '100%'}
                           {selectedFunnelStage === 'resumesShortlisted' &&
-                            `${((analyticsData.funnel.shortlisted / analyticsData.funnel.applications) * 100).toFixed(1)}%`}
+                            `${((dateFilteredFunnel.shortlisted / dateFilteredFunnel.applications) * 100).toFixed(1)}%`}
                           {selectedFunnelStage === 'interviewsScheduled' &&
-                            `${((analyticsData.funnel.interviewed / analyticsData.funnel.shortlisted) * 100).toFixed(1)}%`}
+                            `${((dateFilteredFunnel.interviewed / dateFilteredFunnel.shortlisted) * 100).toFixed(1)}%`}
                           {selectedFunnelStage === 'offersMade' &&
-                            `${((analyticsData.funnel.offered / analyticsData.funnel.interviewed) * 100).toFixed(1)}%`}
+                            `${((dateFilteredFunnel.offered / dateFilteredFunnel.interviewed) * 100).toFixed(1)}%`}
                           {selectedFunnelStage === 'offersAccepted' &&
-                            `${((analyticsData.funnel.accepted / analyticsData.funnel.offered) * 100).toFixed(1)}%`}
+                            `${((dateFilteredFunnel.accepted / dateFilteredFunnel.offered) * 100).toFixed(1)}%`}
                         </div>
                       </div>
                     </div>
@@ -2610,13 +2603,13 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
                   <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>Interviews Scheduled</div>
                   <div className="text-3xl font-bold" style={{ color: 'var(--info)' }}>
-                    {analyticsData.funnel.interviewed}
+                    {dateFilteredFunnel.interviewed}
                   </div>
                 </div>
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
                   <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>Offers Made</div>
                   <div className="text-3xl font-bold" style={{ color: 'var(--success)' }}>
-                    {analyticsData.funnel.offered}
+                    {dateFilteredFunnel.offered}
                   </div>
                 </div>
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
@@ -2635,7 +2628,7 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                     <div className="flex justify-between mb-2">
                       <span style={{ color: 'var(--text-primary)' }}>Interviews Scheduled</span>
                       <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {analyticsData.funnel.interviewed}
+                        {dateFilteredFunnel.interviewed}
                       </span>
                     </div>
                     <div className="h-3 rounded-full" style={{ backgroundColor: 'var(--background)' }}>
@@ -2647,14 +2640,14 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                     <div className="flex justify-between mb-2">
                       <span style={{ color: 'var(--text-primary)' }}>Offers Made</span>
                       <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {analyticsData.funnel.offered}
+                        {dateFilteredFunnel.offered}
                       </span>
                     </div>
                     <div className="h-3 rounded-full" style={{ backgroundColor: 'var(--background)' }}>
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${(analyticsData.funnel.offered / analyticsData.funnel.interviewed * 100)}%`,
+                          width: `${(dateFilteredFunnel.offered / dateFilteredFunnel.interviewed * 100)}%`,
                           backgroundColor: 'var(--success)'
                         }}
                       />
@@ -2665,14 +2658,14 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                     <div className="flex justify-between mb-2">
                       <span style={{ color: 'var(--text-primary)' }}>Offers Accepted</span>
                       <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {analyticsData.funnel.accepted}
+                        {dateFilteredFunnel.accepted}
                       </span>
                     </div>
                     <div className="h-3 rounded-full" style={{ backgroundColor: 'var(--background)' }}>
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${(analyticsData.funnel.accepted / analyticsData.funnel.interviewed * 100)}%`,
+                          width: `${(dateFilteredFunnel.accepted / dateFilteredFunnel.interviewed * 100)}%`,
                           backgroundColor: 'var(--primary)'
                         }}
                       />
@@ -2686,7 +2679,13 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
       )}
 
       {/* MODAL 6: Unplaced Student Detail Modal */}
-      {unplacedStudentModalOpen && analyticsData && (
+      {unplacedStudentModalOpen && analyticsData && (() => {
+        // Filter students based on selection
+        const filteredUnplacedStudents = selectedUnplacedStudent
+          ? analyticsData.unplacedStudents.filter(s => s.email === selectedUnplacedStudent)
+          : analyticsData.unplacedStudents;
+
+        return (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="rounded-lg w-full max-w-5xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
             <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
@@ -2694,7 +2693,10 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                 Unplaced Students Detail
               </h2>
               <button
-                onClick={() => setUnplacedStudentModalOpen(false)}
+                onClick={() => {
+                  setUnplacedStudentModalOpen(false);
+                  setSelectedUnplacedStudent(''); // Reset filter on close
+                }}
                 className="p-2 hover:bg-opacity-50 rounded-lg transition-colors"
                 style={{ color: 'var(--text-secondary)' }}
               >
@@ -2709,6 +2711,8 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                   Filter by Student
                 </label>
                 <select
+                  value={selectedUnplacedStudent}
+                  onChange={(e) => setSelectedUnplacedStudent(e.target.value)}
                   className="w-full px-4 py-3 rounded-lg text-base"
                   style={{
                     backgroundColor: 'var(--background)',
@@ -2726,23 +2730,27 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
               {/* Summary Cards */}
               <div className="grid grid-cols-3 gap-4">
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
-                  <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>Total Unplaced</div>
+                  <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>
+                    {selectedUnplacedStudent ? 'Selected Student' : 'Total Unplaced'}
+                  </div>
                   <div className="text-3xl font-bold" style={{ color: 'var(--error)' }}>
-                    {analyticsData.unplacedStudents.length}
+                    {filteredUnplacedStudents.length}
                   </div>
                 </div>
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
                   <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>Avg Applications</div>
                   <div className="text-3xl font-bold" style={{ color: 'var(--info)' }}>
-                    {(analyticsData.unplacedStudents.reduce((sum, s) => sum + (s.applications || 0), 0) /
-                      analyticsData.unplacedStudents.length).toFixed(1)}
+                    {filteredUnplacedStudents.length > 0
+                      ? (filteredUnplacedStudents.reduce((sum, s) => sum + (s.totalApps || 0), 0) / filteredUnplacedStudents.length).toFixed(1)
+                      : '0'}
                   </div>
                 </div>
                 <div className="p-6 rounded-lg text-center" style={{ backgroundColor: 'var(--background)', border: '1px solid var(--border)' }}>
                   <div className="text-sm mb-2" style={{ color: 'var(--text-secondary)' }}>Avg Rejects</div>
                   <div className="text-3xl font-bold" style={{ color: 'var(--warning)' }}>
-                    {(analyticsData.unplacedStudents.reduce((sum, s) => sum + (s.resumeRejects || 0) + (s.interviewRejects || 0), 0) /
-                      analyticsData.unplacedStudents.length).toFixed(1)}
+                    {filteredUnplacedStudents.length > 0
+                      ? (filteredUnplacedStudents.reduce((sum, s) => sum + (s.resumeRejects || 0) + (s.interviewRejects || 0), 0) / filteredUnplacedStudents.length).toFixed(1)
+                      : '0'}
                   </div>
                 </div>
               </div>
@@ -2756,21 +2764,25 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
                       <tr style={{ backgroundColor: 'var(--background)' }}>
                         <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student Name</th>
                         <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Applications</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Ongoing</th>
                         <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Resume Rejects</th>
                         <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Interview Rejects</th>
                         <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {analyticsData.unplacedStudents.map((student, idx) => (
+                      {filteredUnplacedStudents.map((student, idx) => (
                         <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
                           <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
                             {student.name}
                           </td>
                           <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--text-primary)' }}>
-                            {student.applications || 0}
+                            {(student as any).totalApps || (student as any).applications || 0}
                           </td>
-                          <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--error)' }}>
+                          <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--info)' }}>
+                            {student.ongoing || 0}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--warning)' }}>
                             {student.resumeRejects || 0}
                           </td>
                           <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--error)' }}>
@@ -2791,7 +2803,672 @@ export default function AnalyticsPage({ data: propsData, onRefresh }: AnalyticsP
             </div>
           </div>
         </div>
+        );
+      })()}
+
+      {/* MODAL 7: Total Students Modal */}
+      {totalStudentsModalOpen && analyticsData && (() => {
+        // Combine all students with their status
+        const allStudentsData = [
+          ...analyticsData.placedStudents.map(s => ({ ...s, status: 'Placed' })),
+          ...analyticsData.unplacedStudents.map(s => ({ ...s, status: 'Unplaced' }))
+        ];
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Total Students ({allStudentsData.length})
+                </h3>
+                <button onClick={() => setTotalStudentsModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                  <table className="w-full">
+                    <thead>
+                      <tr style={{ backgroundColor: 'var(--background)' }}>
+                        <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student Name</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Email</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Total Apps</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {allStudentsData.map((student, idx) => (
+                        <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                          <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                            {student.name}
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {student.email}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--text-primary)' }}>
+                            {(student as any).totalApps || (student as any).applications || 0}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center">
+                            <span className={`px-3 py-1 rounded-full text-xs font-semibold`}
+                              style={{
+                                backgroundColor: student.status === 'Placed' ? 'var(--success)' : 'var(--error)',
+                                color: 'white'
+                              }}>
+                              {student.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 8: Total Applications Modal */}
+      {totalApplicationsModalOpen && allCompaniesData && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+            <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+              <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                Total Applications ({allCompaniesData.length})
+              </h3>
+              <button onClick={() => setTotalApplicationsModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+            </div>
+            <div className="p-6">
+              <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                <table className="w-full">
+                  <thead>
+                    <tr style={{ backgroundColor: 'var(--background)' }}>
+                      <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                      <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                      <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                      <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Applied Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allCompaniesData.map((app, idx) => {
+                      const status = (app.offered || app['Offered?'] || '').toLowerCase() === 'yes' ? 'Offered' :
+                                    (app.screeningStatus || app['Screening Status'] || '').toLowerCase().includes('reject') ? 'Rejected' :
+                                    (app.round1 || app['Round 1'] || app.round2 || app['Round 2']) ? 'In Progress' : 'Applied';
+
+                      return (
+                        <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                          <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                            {app.studentName || app['Student Name']}
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {app.company || app['Company']}
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {app.role || app['Role'] || '-'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center">
+                            <span className="px-2 py-1 rounded text-xs" style={{
+                              backgroundColor: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info-bg)' : 'var(--success-bg)',
+                              color: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info)' : 'var(--success)'
+                            }}>
+                              {app.type || app['Type'] || 'Full-Time'}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center">
+                            <span className="px-2 py-1 rounded text-xs" style={{
+                              backgroundColor: status === 'Offered' ? 'var(--success-bg)' :
+                                             status === 'Rejected' ? 'var(--error-bg)' :
+                                             status === 'In Progress' ? 'var(--warning-bg)' : 'var(--info-bg)',
+                              color: status === 'Offered' ? 'var(--success)' :
+                                    status === 'Rejected' ? 'var(--error)' :
+                                    status === 'In Progress' ? 'var(--warning)' : 'var(--info)'
+                            }}>
+                              {status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {app.appliedTimestamp || app['Applied.Timestamp'] || '-'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
+
+      {/* MODAL 9: Unique Applicants Modal */}
+      {uniqueApplicantsModalOpen && (() => {
+        // Get unique students with their application counts
+        const studentApps = new Map();
+        if (allCompaniesData) {
+          allCompaniesData.forEach(app => {
+            const email = app.studentEmail || app['Student Email'];
+            const name = app.studentName || app['Student Name'];
+            if (!studentApps.has(email)) {
+              studentApps.set(email, { email, name, count: 0, companies: new Set() });
+            }
+            const student = studentApps.get(email);
+            student.count++;
+            student.companies.add(app.company || app['Company']);
+          });
+        }
+
+        const uniqueApplicants = Array.from(studentApps.values()).sort((a, b) => b.count - a.count);
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Unique Applicants ({uniqueApplicants.length})
+                </h3>
+                <button onClick={() => setUniqueApplicantsModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                {uniqueApplicants.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                    <table className="w-full">
+                      <thead>
+                        <tr style={{ backgroundColor: 'var(--background)' }}>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student Name</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Email</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Total Applications</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Companies Applied</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {uniqueApplicants.map((student, idx) => (
+                          <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                            <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                              {student.name}
+                            </td>
+                            <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                              {student.email}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-center font-semibold" style={{ color: 'var(--primary)' }}>
+                              {student.count}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-center" style={{ color: 'var(--text-primary)' }}>
+                              {student.companies.size}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                    No unique applicants found
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 10: Companies Modal */}
+      {companiesModalOpen && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="rounded-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+            <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+              <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                Companies ({uniqueCompanies?.length || 0})
+              </h3>
+              <button onClick={() => setCompaniesModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+            </div>
+            <div className="p-6">
+              {uniqueCompanies && uniqueCompanies.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {uniqueCompanies.map((company, idx) => (
+                    <div key={idx} className="p-3 rounded border" style={{ backgroundColor: 'var(--background)', borderColor: 'var(--border)' }}>
+                      <p style={{ color: 'var(--text-primary)' }}>{company}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                  No companies found
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 11: Interviews Scheduled Modal */}
+      {interviewsScheduledModalOpen && (() => {
+        // Filter applications with any interview round, excluding closed applications
+        const interviewedApps = allCompaniesData ? allCompaniesData.filter(app => {
+          const hasInterview = (app.round1 || app['Round 1']) || (app.round2 || app['Round 2']) ||
+                                (app.round3 || app['Round 3']) || (app.round4 || app['Round 4']) ||
+                                (app.round5 || app['Round 5']) || (app.round6 || app['Round 6']);
+          const isClosed = (app.status || app['Status'] || '').toLowerCase().includes('closed') ||
+                          (app.screeningStatus || app['Screening Status'] || '').toLowerCase().includes('closed');
+          return hasInterview && !isClosed;
+        }) : [];
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Interviews Scheduled ({interviewedApps.length})
+                </h3>
+                <button onClick={() => setInterviewsScheduledModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                {interviewedApps.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                    <table className="w-full">
+                      <thead>
+                        <tr style={{ backgroundColor: 'var(--background)' }}>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Rounds Completed</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {interviewedApps.map((app, idx) => {
+                          const rounds = [
+                            app.round1 || app['Round 1'],
+                            app.round2 || app['Round 2'],
+                            app.round3 || app['Round 3'],
+                            app.round4 || app['Round 4'],
+                            app.round5 || app['Round 5'],
+                            app.round6 || app['Round 6']
+                          ].filter(r => r);
+
+                          const offered = (app.offered || app['Offered?'] || '').toLowerCase() === 'yes';
+
+                          return (
+                            <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                              <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                                {app.studentName || app['Student Name']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.company || app['Company']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.role || app['Role'] || '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center font-semibold" style={{ color: 'var(--info)' }}>
+                                {rounds.length} rounds
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center">
+                                <span className="px-2 py-1 rounded text-xs font-semibold" style={{
+                                  backgroundColor: offered ? 'var(--success)' : 'var(--warning)',
+                                  color: 'white'
+                                }}>
+                                  {offered ? 'Offered' : 'In Progress'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                    No interviews scheduled
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 12: Interviews Completed Modal */}
+      {interviewsCompletedModalOpen && allCompaniesData && (() => {
+        // Filter applications with interviews completed (offered or final round cleared)
+        const completedApps = allCompaniesData.filter(app => {
+          const offered = (app.offered || app['Offered?'] || '').toLowerCase() === 'yes';
+          return offered;
+        });
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Interviews Completed ({completedApps.length})
+                </h3>
+                <button onClick={() => setInterviewsCompletedModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                  <table className="w-full">
+                    <thead>
+                      <tr style={{ backgroundColor: 'var(--background)' }}>
+                        <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                        <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>CTC</th>
+                        <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {completedApps.map((app, idx) => (
+                        <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                          <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                            {app.studentName || app['Student Name']}
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {app.company || app['Company']}
+                          </td>
+                          <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                            {app.role || app['Role'] || '-'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center font-semibold" style={{ color: 'var(--success)' }}>
+                            {app.ctc || app['CTC'] || 'N/A'}
+                          </td>
+                          <td className="px-4 py-3 text-sm text-center">
+                            <span className="px-2 py-1 rounded text-xs" style={{
+                              backgroundColor: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info-bg)' : 'var(--success-bg)',
+                              color: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info)' : 'var(--success)'
+                            }}>
+                              {app.type || app['Type'] || 'Full-Time'}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 12.5: Zero-Application Companies Modal */}
+      {zeroApplicationCompaniesModalOpen && companyBreakdown && (() => {
+        const zeroAppCompanies = companyBreakdown.zeroApplicationCompanies || [];
+        const zeroAppOpportunities = companyBreakdown.zeroApplicationOpportunities || [];
+
+        // Helper function to format date
+        const formatDate = (dateStr: string) => {
+          if (!dateStr) return '-';
+          try {
+            const date = new Date(dateStr);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          } catch {
+            return dateStr;
+          }
+        };
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Zero-Application Opportunities ({zeroAppOpportunities.length})
+                </h3>
+                <button onClick={() => setZeroApplicationCompaniesModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                <div className="mb-6 p-4 rounded-lg" style={{ backgroundColor: 'var(--warning-bg)', border: '1px solid var(--warning)' }}>
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 mt-0.5" style={{ color: 'var(--warning)' }} />
+                    <div>
+                      <h4 className="font-semibold mb-2" style={{ color: 'var(--warning)' }}>Company-Role Opportunities with Zero Applications</h4>
+                      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                        These company-role combinations are available but have received no applications yet.
+                        Total opportunities: <strong>{companyBreakdown.opportunitiesWithZeroApplications}</strong>
+                      </p>
+                      <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
+                        Total opportunities: {companyBreakdown.totalOpportunities} |
+                        With applications: {companyBreakdown.opportunitiesWithApplications} |
+                        Without applications: {companyBreakdown.opportunitiesWithZeroApplications}
+                      </p>
+                      <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
+                        Unique companies without applications: <strong>{zeroAppCompanies.length}</strong>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {zeroAppOpportunities.length > 0 ? (
+                  <div>
+                    <h4 className="text-lg font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
+                      Company-Role Opportunities (sorted by most recent)
+                    </h4>
+                    <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                      <table className="w-full">
+                        <thead>
+                          <tr style={{ backgroundColor: 'var(--background)' }}>
+                            <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>#</th>
+                            <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                            <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                            <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                            <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Start Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {zeroAppOpportunities.map((opportunity, idx) => (
+                            <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {idx + 1}
+                              </td>
+                              <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                                {opportunity.company}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {opportunity.role || '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center">
+                                <span className="px-2 py-1 rounded text-xs" style={{
+                                  backgroundColor: (opportunity.type || '').toLowerCase().includes('intern') ? 'var(--info-bg)' : 'var(--success-bg)',
+                                  color: (opportunity.type || '').toLowerCase().includes('intern') ? 'var(--info)' : 'var(--success)'
+                                }}>
+                                  {opportunity.type || 'Full-Time'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                <div className="flex items-center gap-2">
+                                  <Calendar className="w-4 h-4" />
+                                  {formatDate(opportunity.startDateTime)}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                    <CheckCircle className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--success)' }} />
+                    <p>All opportunities have received at least one application!</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 13: Post-Interview Rejects Modal */}
+      {postInterviewRejectsModalOpen && (() => {
+        // Filter applications rejected after interview rounds
+        const postInterviewRejects = allCompaniesData ? allCompaniesData.filter(app => {
+          const hasInterview = (app.round1 || app['Round 1']) || (app.round2 || app['Round 2']) ||
+                              (app.round3 || app['Round 3']) || (app.round4 || app['Round 4']) ||
+                              (app.round5 || app['Round 5']) || (app.round6 || app['Round 6']);
+          const isRejected = (app.screeningStatus || app['Screening Status'] || '').toLowerCase().includes('reject') ||
+                            (app.status || app['Status'] || '').toLowerCase().includes('reject');
+          const notOffered = (app.offered || app['Offered?'] || '').toLowerCase() !== 'yes';
+
+          return hasInterview && isRejected && notOffered;
+        }) : [];
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Post-Interview Rejects ({postInterviewRejects.length})
+                </h3>
+                <button onClick={() => setPostInterviewRejectsModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                {postInterviewRejects.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                    <table className="w-full">
+                      <thead>
+                        <tr style={{ backgroundColor: 'var(--background)' }}>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Rounds Completed</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {postInterviewRejects.map((app, idx) => {
+                          const rounds = [
+                            app.round1 || app['Round 1'],
+                            app.round2 || app['Round 2'],
+                            app.round3 || app['Round 3'],
+                            app.round4 || app['Round 4'],
+                            app.round5 || app['Round 5'],
+                            app.round6 || app['Round 6']
+                          ].filter(r => r);
+
+                          return (
+                            <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                              <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                                {app.studentName || app['Student Name']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.company || app['Company']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.role || app['Role'] || '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center font-semibold" style={{ color: 'var(--error)' }}>
+                                {rounds.length} rounds
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center">
+                                <span className="px-2 py-1 rounded text-xs" style={{
+                                  backgroundColor: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info-bg)' : 'var(--success-bg)',
+                                  color: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info)' : 'var(--success)'
+                                }}>
+                                  {app.type || app['Type'] || 'Full-Time'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                    No post-interview rejects found
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 14: Ongoing Interviews Modal */}
+      {ongoingInterviewsModalOpen && (() => {
+        // Filter applications with ongoing interviews (has interview rounds but not offered, not rejected, and not closed)
+        const ongoingApps = allCompaniesData ? allCompaniesData.filter(app => {
+          const hasInterview = (app.round1 || app['Round 1']) || (app.round2 || app['Round 2']) ||
+                              (app.round3 || app['Round 3']) || (app.round4 || app['Round 4']) ||
+                              (app.round5 || app['Round 5']) || (app.round6 || app['Round 6']);
+          const offered = (app.offered || app['Offered?'] || '').toLowerCase() === 'yes';
+          const isRejected = (app.screeningStatus || app['Screening Status'] || '').toLowerCase().includes('reject') ||
+                            (app.status || app['Status'] || '').toLowerCase().includes('reject');
+          const isClosed = (app.status || app['Status'] || '').toLowerCase().includes('closed') ||
+                          (app.screeningStatus || app['Screening Status'] || '').toLowerCase().includes('closed');
+
+          return hasInterview && !offered && !isRejected && !isClosed;
+        }) : [];
+
+        return (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+            <div className="rounded-lg w-full max-w-6xl max-h-[90vh] overflow-y-auto" style={{ backgroundColor: 'var(--card-bg)' }}>
+              <div className="sticky top-0 p-6 border-b flex items-center justify-between" style={{ backgroundColor: 'var(--card-bg)', borderColor: 'var(--border)' }}>
+                <h3 className="text-xl font-bold" style={{ color: 'var(--text-primary)' }}>
+                  Ongoing Interviews ({ongoingApps.length})
+                </h3>
+                <button onClick={() => setOngoingInterviewsModalOpen(false)} className="text-2xl" style={{ color: 'var(--text-secondary)' }}>&times;</button>
+              </div>
+              <div className="p-6">
+                {ongoingApps.length > 0 ? (
+                  <div className="overflow-x-auto rounded-lg" style={{ border: '1px solid var(--border)' }}>
+                    <table className="w-full">
+                      <thead>
+                        <tr style={{ backgroundColor: 'var(--background)' }}>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Student</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Company</th>
+                          <th className="px-4 py-3 text-left text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Role</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Current Round</th>
+                          <th className="px-4 py-3 text-center text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>Type</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ongoingApps.map((app, idx) => {
+                          const rounds = [
+                            app.round1 || app['Round 1'],
+                            app.round2 || app['Round 2'],
+                            app.round3 || app['Round 3'],
+                            app.round4 || app['Round 4'],
+                            app.round5 || app['Round 5'],
+                            app.round6 || app['Round 6']
+                          ].filter(r => r);
+
+                          return (
+                            <tr key={idx} style={{ borderTop: '1px solid var(--border)' }}>
+                              <td className="px-4 py-3 text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                                {app.studentName || app['Student Name']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.company || app['Company']}
+                              </td>
+                              <td className="px-4 py-3 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                                {app.role || app['Role'] || '-'}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center font-semibold" style={{ color: 'var(--warning)' }}>
+                                Round {rounds.length}
+                              </td>
+                              <td className="px-4 py-3 text-sm text-center">
+                                <span className="px-2 py-1 rounded text-xs" style={{
+                                  backgroundColor: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info-bg)' : 'var(--success-bg)',
+                                  color: (app.type || app['Type'] || '').toLowerCase() === 'internship' ? 'var(--info)' : 'var(--success)'
+                                }}>
+                                  {app.type || app['Type'] || 'Full-Time'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-center py-8" style={{ color: 'var(--text-secondary)' }}>
+                    No ongoing interviews found
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
         </>
       )}
     </div>
